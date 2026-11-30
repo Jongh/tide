@@ -88,6 +88,7 @@ docs/project-context.md가 있으면 먼저 읽어 기존 구조·스택을 파�
 1. **milestone** (시작점이 milestone일 때만): `.tide/phase`=`milestone`. 현재 맥락·인자
    주제로 `docs/milestones/M{N}.md`를 생성 (규칙은 /tide:milestone과 동일 —
    `skills/milestone/template.md` 구조, 태스크 ID·`(deps:)` 표기).
+   다만 외부 이슈 후보(유입)는 보고에 보이기만 하고 결론을 묻지 않으며 유입 쓰기를 하지 않는다 — `docs/conventions-tracker.md`의 "트래커 계약" 절 「유입 선별」이 정한다.
 2. **impl**: `.tide/phase`=`impl`. 전제조건 — 대상 마일스톤 문서 존재(없으면 중단,
    아래 "중단 처리"). 마일스톤 태스크를 **deps 규칙**(다음 절)대로 구현하고 테스트를
    실행한 뒤 `docs/reports/M{N}-impl.md`를 작성 (`skills/impl/template.md` 구조).

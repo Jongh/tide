@@ -2436,7 +2436,7 @@ release 프리플라이트에서 사이트를 빌드한 **산출물 기준**으�
 ## 트래커 계약 (분리된 조각)
 
 사이클 계획을 이슈 트래커에 두는 **트래커 계약**의 이름 선언은 `docs/conventions-tracker.md`에 있다 — 규약 문서 집합의 둘째 조각이다(M97).
-방향과 근거는 에픽 `docs/epics/E5.md`가 든다. 스킬이 소비하는 것은 읽기 항목(`tracker-read-items:`) · 판별 순서(`tracker-detect-steps:`) · 쓰기 항목(`tracker-write-items:`)이고(M98 · M99 · M100), 유입은 아직 소비자가 없다(조각 요건 ③ 포인터).
+방향과 근거는 에픽 `docs/epics/E5.md`가 든다. 스킬이 소비하는 것은 읽기 항목(`tracker-read-items:`) · 판별 순서(`tracker-detect-steps:`) · 쓰기 항목(`tracker-write-items:`) · 유입 선별(`tracker-intake-verdicts:`)이다(M98 · M99 · M100 · M101 — 조각 요건 ③ 포인터).
 
 ## 단계별 금지 행위 요약
 

@@ -1118,6 +1118,78 @@ function GitInit($d) { New-Item -ItemType Directory -Force -Path $d | Out-Null; 
         foreach ($s in @(SkWith (([string][char]0x60) + 'wr-') $skBase)) { if (-not $ns.Contains($s)) { $bad++ } }
         return [string]$bad
     }
+    # --- INTAKE WRITES (M101 / intake, the last part of the third E5 cycle allocation) --------------------------------
+    # `tracker-intake-writes:` maps every intake verdict (`tracker-intake-verdicts:`) to the write item it calls, or to
+    # `none`. What is asked (IwBad): every verdict has exactly one pair (counted as distinct values); every pair token is
+    # shaped `{verdict}={value}`, names a declared verdict, and its value is `none` or a declared write item whose range is
+    # `intake`; every write item whose range is `intake` is the value of at least one pair.
+    $IWV_KEY = 'tracker-intake-verdicts:'
+    $IWW_KEY = 'tracker-intake-writes:'
+    function IwBad([string]$f = '') {
+        $vs = OrdSet @(DnNames $IWV_KEY (RdTrk $f))
+        $items = OrdSet @(DnNames $WRI_KEY (RdTrk $f))
+        $pairs = @(DnNames $IWW_KEY (RdTrk $f))
+        $bad = 0
+        foreach ($v in $vs) {
+            $vals = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::Ordinal)
+            foreach ($t in $pairs) { $i = $t.IndexOf('=', [System.StringComparison]::Ordinal); if ($i -gt 0 -and ($t.Substring(0, $i) -ceq $v)) { [void]$vals.Add($t.Substring($i + 1)) } }
+            if ($vals.Count -ne 1) { $bad++ }
+        }
+        $used = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::Ordinal)
+        foreach ($t in $pairs) {
+            $i = $t.IndexOf('=', [System.StringComparison]::Ordinal)
+            if ($i -lt 1 -or $i -eq ($t.Length - 1)) { $bad++; continue }
+            if (-not $vs.Contains($t.Substring(0, $i))) { $bad++; continue }
+            $w = $t.Substring($i + 1)
+            if ($w -ceq 'none') { continue }
+            [void]$used.Add($w)
+            if (-not $items.Contains($w)) { $bad++; continue }
+            $g = [string](@(WrRangeOf $w $f) | Select-Object -First 1)
+            if (-not ($g -ceq 'intake')) { $bad++ }
+        }
+        foreach ($n in $items) {
+            $g = [string](@(WrRangeOf $n $f) | Select-Object -First 1)
+            if ($g -ceq 'intake' -and -not $used.Contains($n)) { $bad++ }
+        }
+        return [string]$bad
+    }
+    function IwFixture([string]$mode) {
+        # <dropverdict|dupverdict|noeq|badverdict|badvalue|wrongrange|unusedintake> -> a fragment copy. dropverdict (the first
+        # pair removed) / dupverdict (one more pair of the first verdict with a different value) / noeq (a token without `=`) /
+        # badverdict (a pair of an undeclared verdict) / badvalue (a new verdict and its one pair whose value is an undeclared
+        # write item) / wrongrange (a new verdict and its one pair whose value is the first write item whose range is not
+        # `intake`) / unusedintake (a new write item with range `intake` that no pair names). The dupverdict value is `none`,
+        # a valid value, so only the pair count moves. Values are read from the declarations.
+        $bt = [string][char]0x60
+        $ws = [char[]]@([char]0x20, [char]0x09)
+        $fx = Join-Path $sbx ('conv-iw-' + $mode + '.md')
+        $p1 = [string](@(DnNames $IWW_KEY $CONV_TRK) | Select-Object -First 1)
+        $v1 = if ($p1.IndexOf('=', [System.StringComparison]::Ordinal) -gt 0) { $p1.Substring(0, $p1.IndexOf('=', [System.StringComparison]::Ordinal)) } else { '' }
+        $nonI = ''
+        foreach ($n in @(DnNames $WRI_KEY $CONV_TRK)) { if (-not ([string](@(WrRangeOf $n $CONV_TRK) | Select-Object -First 1) -ceq 'intake')) { $nonI = $n; break } }
+        $kw = '- ' + $bt + $IWW_KEY + $bt; $ki = '- ' + $bt + $WRI_KEY + $bt; $kr = '- ' + $bt + $WRR_KEY + $bt; $kv = '- ' + $bt + $IWV_KEY + $bt
+        $out = New-Object System.Collections.Generic.List[string]
+        foreach ($l0 in [System.IO.File]::ReadAllLines($CONV_TRK)) {
+            $l = $l0
+            $t = $l.TrimStart($ws)
+            $isW = $t.StartsWith($kw, [System.StringComparison]::Ordinal); $isI = $t.StartsWith($ki, [System.StringComparison]::Ordinal); $isR = $t.StartsWith($kr, [System.StringComparison]::Ordinal)
+            $isV = $t.StartsWith($kv, [System.StringComparison]::Ordinal)
+            if ($isV -and ($mode -ceq 'badvalue' -or $mode -ceq 'wrongrange')) { $l = $l + ' ti-zz-new' }
+            if ($isW -and $p1 -ne '') {
+                if ($mode -ceq 'dropverdict') { $l = $l.Replace(' ' + $p1, '') }
+                if ($mode -ceq 'dupverdict') { $l = $l + ' ' + $v1 + '=none' }
+                if ($mode -ceq 'noeq') { $l = $l + ' zz-noeq' }
+                if ($mode -ceq 'badverdict') { $l = $l + ' ti-zz-fixture=none' }
+                if ($mode -ceq 'badvalue') { $l = $l + ' ti-zz-new=wr-zz-fixture' }
+                if ($mode -ceq 'wrongrange' -and $nonI -ne '') { $l = $l + ' ti-zz-new=' + $nonI }
+            }
+            if ($mode -ceq 'unusedintake' -and $isI) { $l = $l + ' wr-zz-fixture' }
+            if ($mode -ceq 'unusedintake' -and $isR) { $l = $l + ' wr-zz-fixture=intake' }
+            [void]$out.Add($l)
+        }
+        [System.IO.File]::WriteAllLines($fx, [string[]]$out, (New-Object System.Text.UTF8Encoding($false)))
+        return $fx
+    }
     function WtFixture([string]$mode) {
         # <mode> -> a fragment copy (the real file is not touched). Modes -- wdrop (drop the first wr- row of the second write
         # table) / wmove (move the first wr- row of the first write table into the second) / in-{tight|indent|bare} (add a row of
@@ -1476,6 +1548,9 @@ F|F146|count|CONV_TRK|tracker-range-pending:|exactly one tracker-range-pending d
 F|F147|seps|CONV_TRK|tracker-range-pending:|no forbidden separator in the tracker-range-pending declaration tail
 F|F148|dup|CONV_TRK|tracker-range-pending:|main check - names of ranges without a write item are unique
 F|F149|dup|CONV_TRK|tracker-labels:|main check - label names are unique
+F|F165|count|CONV_TRK|tracker-intake-writes:|exactly one tracker-intake-writes declaration line
+F|F166|seps|CONV_TRK|tracker-intake-writes:|no forbidden separator in the tracker-intake-writes declaration tail
+F|F167|dup|CONV_TRK|tracker-intake-writes:|main check - intake-write pair tokens are unique
 I|I7|count|CONV|state-neg:|exactly one state-neg declaration line in the convention
 I|I8|count|CONV|state-past:|exactly one state-past declaration line in the convention
 I|I10|seps|CONV|state-neg:|no forbidden separator in the state-neg declaration tail
@@ -3299,6 +3374,12 @@ try {
     Chk "F162: control - a root copy with a skill holding an undeclared tl- token adds one stray, and a root copy with an undeclared skill holding the detection pointer adds one mismatch" ([string]([int](DxStray '' (RdRootFixture 'tlstray')) - $dxB130) + '|' + [string]([int](DsSiteBad '' (RdRootFixture 'ptrextra')) - $dsB129)) '1|1'
     Chk "F163: control - a fragment copy with the detection table marker written once more adds one mismatch" ([string]([int](DtTableBad (TkFixture 'dtmark2')) - $dtB127)) '1'
     Chk "F164: control - a record directory copy with its README removed adds one mismatch" ([string]([int](RcReadmeBad (RcFixture 'noreadme')) - $rcB131)) '1'
+    # (F165~F170 / M101) intake writes -- the registry rows (F165~F167) give the declaration hygiene of tracker-intake-writes;
+    # here are one extraction positive control, one main check and its control (control-reads-delta).
+    Chk "F168: intake-write extraction positive control (pair tokens / intake verdict names each at least 1)" $(if ((@(DnNames $IWW_KEY $CONV_TRK).Count -ge 1) -and (@(DnNames $IWV_KEY $CONV_TRK).Count -ge 1)) { 'ok' } else { 'no' }) 'ok'
+    Chk "F169: main check - every intake verdict has exactly one pair in tracker-intake-writes, every value is none or a declared write item of range intake, and every write item of range intake is a value" (IwBad) '0'
+    $iwB169 = [int](IwBad)
+    Chk "F170: control - a fragment copy with one change per branch (a verdict without a pair / a verdict with two pairs / a token without an equals sign / a pair of an undeclared verdict / a value that is not a declared write item / a value whose range is not intake / an intake write item no pair names) adds one mismatch each" ([string]([int](IwBad (IwFixture 'dropverdict')) - $iwB169) + '|' + [string]([int](IwBad (IwFixture 'dupverdict')) - $iwB169) + '|' + [string]([int](IwBad (IwFixture 'noeq')) - $iwB169) + '|' + [string]([int](IwBad (IwFixture 'badverdict')) - $iwB169) + '|' + [string]([int](IwBad (IwFixture 'badvalue')) - $iwB169) + '|' + [string]([int](IwBad (IwFixture 'wrongrange')) - $iwB169) + '|' + [string]([int](IwBad (IwFixture 'unusedintake')) - $iwB169)) '1|1|1|1|1|1|1'
     }
     # === Part G -- cross-reference integrity (M34; generalized to a FILE SET in M35) =====
     # (M34) Part F enforces what a document says ABOUT ITSELF; Part G enforces the REFERENCES BETWEEN
@@ -6122,6 +6203,28 @@ try {
         foreach ($p in (RetroPairs $path)) { $q = $p.Split(' '); if ([string]::Equals($q[1], $stat, [System.StringComparison]::Ordinal)) { return $q[0] } }
         return ''
     }
+    function RtOpenFixture([string]$src = '') {
+        if ($src -eq '') { $src = $RETRO }
+        $fx = Join-Path $sbx 'retro-open.md'
+        $row = '| `rf-00` **synthetic open row** | - | **' + $rUndone + '** | - |'
+        $s = 0; $added = $false; $top = $false
+        $out = New-Object System.Collections.Generic.List[string]
+        foreach ($l in [System.IO.File]::ReadAllLines($src)) {
+            if ($l.StartsWith('## ', [System.StringComparison]::Ordinal)) { $s++; if ($s -eq 3 -and -not $added) { $out.Add($row); $added = $true } }
+            if ($l.Contains('<!-- ' + $rBlk + ':end -->') -and -not $top) { $out.Add($row); $top = $true }
+            $out.Add($l)
+        }
+        if ($s -eq 2 -and -not $added) { $out.Add($row) }
+        [System.IO.File]::WriteAllLines($fx, [string[]]@($out), (New-Object System.Text.UTF8Encoding($false)))
+        return $fx
+    }
+    function RtOpenClaim([string]$path = '') {
+        # O24's control value -- the first open key of the top table fed to ClaimStale, or the synthetic open row of a copy
+        if ($path -eq '') { $path = $RETRO }
+        $k = KeyWithStat $path $rUndone
+        if ($k -ne '') { return [string](ClaimStale $path @($k)) }
+        return [string](ClaimStale (RtOpenFixture $path) @('rf-00'))
+    }
     function RetroOutFixture {
         # A copy with ONE keyed row appended OUTSIDE the marker window. This is what bites a helper
         # that widens the window past the topmost section: the older section tables carry NO row keys,
@@ -6293,7 +6396,7 @@ try {
     Chk "O21: main check -- every declared row key exists in the topmost table" ([string](ClaimMissing $RETRO (MstClaims))) '0'
     Chk "O22: control -- a key absent from the table is caught" ([string](ClaimMissing $RETRO @('zzz-key-gone'))) '1'
     Chk "O23: main check -- no claim of a milestone above a release the retro saw is still untaken" ([string](ClaimStale $RETRO (TargetClaims $MDIR $RVER $CHLOG $RSINCE_N))) '0'
-    Chk "O24: control -- the key of an untaken row is caught" ([string](ClaimStale $RETRO @((KeyWithStat $RETRO $rUndone)))) '1'
+    Chk "O24: control -- the key of an untaken row is caught (a synthetic open row when the top table has none, M101 rf-128)" (RtOpenClaim) '1'
     Chk "O25: negative control -- the key of a taken row is not counted" ([string](ClaimStale $RETRO @((KeyWithStat $RETRO $rFirst)))) '0'
     Chk "O28: the cadence co-term is present at both restatement sites" ((ScopeTok (Join-Path $ROOT 'skills/release/SKILL.md') $RCAD) + (ScopeTok (Join-Path $ROOT 'docs/commands.md') $RCAD)) 'yesyes'
     Chk "O29: the claimed-row co-term is present at both restatement sites" ((ScopeTok (Join-Path $ROOT 'skills/milestone/SKILL.md') $RPICK) + (ScopeTok (Join-Path $ROOT 'skills/milestone/template.md') $RPICK)) 'yesyes'
@@ -6972,10 +7075,38 @@ try {
         [System.IO.File]::WriteAllLines($fx, [string[]]@($out), (New-Object System.Text.UTF8Encoding($false)))
         return $fx
     }
+    # (M101 rf-128) THE CONTROLS MEAN SOMETHING ONLY WITH AN OPEN ROW TO REMOVE -- O24 fed the first open key of the real top
+    # table to ClaimStale and the vanish control removed the previous section's first open key. A follow-up table whose rows are
+    # all done or disposed is a normal state (it happened on 2026-11-30 when the last open row was promoted), and there the
+    # controls had nothing to bite and went red. Without an open row the base becomes a copy with ONE SYNTHETIC OPEN ROW (`rf-00`)
+    # added to the top table (and to the previous table for the vanish control) -- the way rf-119 added a synthetic done row.
+    # With an open row the input is the same as before this branch. Control O129. The .sh twin does the same.
+    function RtZeroOpenFixture([string]$src = '') {
+        # a copy whose top table (marker window) has every open or pending row moved to disposed
+        if ($src -eq '') { $src = $RETRO }
+        $fx = Join-Path $sbx 'retro-zero-open.md'
+        $inb = $false
+        $out = New-Object System.Collections.Generic.List[string]
+        foreach ($l in [System.IO.File]::ReadAllLines($src)) {
+            if ($l.Contains('<!-- ' + $rBlk + ':start -->')) { $inb = $true; $out.Add($l); continue }
+            if ($l.Contains('<!-- ' + $rBlk + ':end -->')) { $inb = $false; $out.Add($l); continue }
+            if ($inb -and $l.StartsWith('|', [System.StringComparison]::Ordinal)) {
+                $fl = $l -split '\|'
+                if ($fl.Count -ge 5) {
+                    $v = $fl[3].Replace('*', '').Replace(' ', '')
+                    if ($v -ceq $rUndone -or $v -ceq $rPend) { $fl[3] = ' **' + $rDisp + '** '; $out.Add($fl -join '|'); continue }
+                }
+            }
+            $out.Add($l)
+        }
+        [System.IO.File]::WriteAllLines($fx, [string[]]@($out), (New-Object System.Text.UTF8Encoding($false)))
+        return $fx
+    }
     function RtLostBase([string]$path = '') {
         if ($path -eq '') { $path = $RETRO }
         $b = if ((RtSecCount $path) -lt 2) { RtSecFixture 'prev' $path } else { $path }
-        if ((RtDoneKey $b) -eq '') { return (RtDoneFixture $b) }
+        if ((RtDoneKey $b) -eq '') { $b = RtDoneFixture $b }
+        if (@(RtPrevOpen $b).Count -eq 0) { $b = RtOpenFixture $b }
         return $b
     }
     function RtLostCtlOn([string]$b) {
@@ -6998,6 +7129,11 @@ try {
         if ($rtGc -eq '' -or (OrdSet @(RetroKeys $rtGf)).Contains($rtGc)) { 'intop' } else { 'gone' } }
     $rtNoDone = RtSecFixture 'nodone'
     Chk "O128: done-row control -- on a two-section copy whose previous table has no done row, O126 fills the third column with a synthetic done row; taking that copy itself as the base, the third column is none (not a vacuous 0); on a copy with the previous first done key removed from the top, the picked key is in the top" ((RtLostCtl $rtNoDone) + '|' + (RtLostCtlOn $rtNoDone).Split('|')[2] + '|' + [string]@(@(RtPrevRows $rtNoDone) | Where-Object { $_.Split(' ')[1] -ceq $rFirst }).Count + '|' + $rtGv) '1|0|0|none|0|intop'
+    # (O129, M101 rf-128) ZERO-OPEN CONTROL -- on a copy whose top table has every open or pending row moved to disposed, the O24 value,
+    # the O126 control, the vanish control of the one-section copy (O127) and of the no-done copy (O128) are the same as on a table with
+    # an open row. Without the synthetic open row branch the copy gives 0 for them.
+    $rtZ = RtZeroOpenFixture
+    Chk "O129: zero-open control -- on a copy whose top table has no open row, the O24 value / the O126 control / the one-section and no-done vanish controls are 1 / 1|0|0 / 1|0|0 / 1|0|0" ((RtOpenClaim $rtZ) + '/' + (RtLostCtl $rtZ) + '/' + (RtLostCtl (RtSecFixture 'one' $rtZ)) + '/' + (RtLostCtl (RtSecFixture 'nodone' $rtZ))) '1/1|0|0/1|0|0/1|0|0'
     }
 
     # === Part P -- completion-criteria cross-check (M55) ====================

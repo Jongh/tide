@@ -569,6 +569,9 @@ F|F146|count|CONV_TRK|tracker-range-pending:|tracker-range-pending 선언 줄 �
 F|F147|seps|CONV_TRK|tracker-range-pending:|tracker-range-pending 선언 줄 꼬리에 금지 구분자 0건
 F|F148|dup|CONV_TRK|tracker-range-pending:|본 검사 - 쓰기 항목이 없는 범위 이름이 유일하다
 F|F149|dup|CONV_TRK|tracker-labels:|본 검사 - 라벨 이름이 유일하다
+F|F165|count|CONV_TRK|tracker-intake-writes:|tracker-intake-writes 선언 줄 정확히 1개
+F|F166|seps|CONV_TRK|tracker-intake-writes:|tracker-intake-writes 선언 줄 꼬리에 금지 구분자 0건
+F|F167|dup|CONV_TRK|tracker-intake-writes:|본 검사 - 유입 쓰기 대응 토큰이 유일하다
 R|R1|count|CONV|coverage-bookkeeping:|coverage-bookkeeping 선언 줄 정확히 1개
 S|S1|count|CONV_REL|push-availability:|push-availability 선언 줄 정확히 1개
 S|S2|count|CONV_REL|terminal-state:|terminal-state 선언 줄 정확히 1개
@@ -1131,6 +1134,54 @@ wr_detect_bad() { # [조각] [루트] → 백틱 `wr-` 토큰을 든 스킬 중 
     dn_names "$TDK_KEY" "${1:-$CONV_TRK}" | LC_ALL=C sort -u > "$SBX/wd-n.txt"
     sk_with '`wr-' "${2:-$ROOT}" > "$SBX/wd-w.txt"
     LC_ALL=C comm -23 "$SBX/wd-w.txt" "$SBX/wd-n.txt" | grep -c .
+}
+# (M101 · E5 사이클 배분 셋째의 마지막 — 유입) `tracker-intake-writes:`는 유입 선별 결론(`tracker-intake-verdicts:`)마다 그 결론이 부르는 쓰기 항목 또는
+# `none`을 든다. 묻는 것(`iw_bad`) — 결론마다 대응이 정확히 하나(서로 다른 값으로 센다) · 대응 토큰이 `{결론}={값}` 꼴이고 결론이 선언 안이며 값이 `none`이거나
+# 범위가 `intake`인 선언된 쓰기 항목 · 범위가 `intake`인 쓰기 항목마다 그것을 값으로 든 대응이 하나 이상.
+IWV_KEY='tracker-intake-verdicts:'
+IWW_KEY='tracker-intake-writes:'
+iw_bad() { # [조각] → 위 어긋남의 수
+    _iwf=${1:-$CONV_TRK}; _iwb=0
+    dn_names "$IWV_KEY" "$_iwf" | LC_ALL=C sort -u > "$SBX/iw-v.txt"
+    dn_names "$WRI_KEY" "$_iwf" | LC_ALL=C sort -u > "$SBX/iw-i.txt"
+    dn_names "$IWW_KEY" "$_iwf" > "$SBX/iw-p.txt"
+    while IFS= read -r _iwv; do [ -n "$_iwv" ] || continue
+        [ "$(LC_ALL=C awk -v n="$_iwv" '{ i = index($0, "="); if (i > 1 && substr($0, 1, i - 1) == n) print substr($0, i + 1) }' "$SBX/iw-p.txt" | LC_ALL=C sort -u | grep -c .)" = 1 ] || _iwb=$((_iwb + 1)); done < "$SBX/iw-v.txt"
+    : > "$SBX/iw-u.txt"
+    while IFS= read -r _iwt; do [ -n "$_iwt" ] || continue
+        case $_iwt in ?*=?*) _iwn=${_iwt%%=*}; _iww=${_iwt#*=} ;; *) _iwb=$((_iwb + 1)); continue ;; esac
+        if ! LC_ALL=C grep -qxF -- "$_iwn" "$SBX/iw-v.txt"; then _iwb=$((_iwb + 1)); continue; fi
+        [ "$_iww" = none ] && continue
+        printf '%s\n' "$_iww" >> "$SBX/iw-u.txt"
+        if ! LC_ALL=C grep -qxF -- "$_iww" "$SBX/iw-i.txt"; then _iwb=$((_iwb + 1)); continue; fi
+        [ "$(wr_range_of "$_iww" "$_iwf" | sed -n 1p)" = intake ] || _iwb=$((_iwb + 1)); done < "$SBX/iw-p.txt"
+    while IFS= read -r _iwn; do [ -n "$_iwn" ] || continue
+        if [ "$(wr_range_of "$_iwn" "$_iwf" | sed -n 1p)" = intake ] && ! LC_ALL=C grep -qxF -- "$_iwn" "$SBX/iw-u.txt"; then _iwb=$((_iwb + 1)); fi; done < "$SBX/iw-i.txt"
+    echo "$_iwb"
+}
+iw_fixture() { # <dropverdict|dupverdict|noeq|badverdict|badvalue|wrongrange|unusedintake> → 조각 사본. dropverdict(첫 대응을 지운다) · dupverdict(첫 결론에 값 `none`의 대응을 하나 더 — 값은 유효해 대응 수만 움직인다) ·
+    # noeq(`=` 없는 토큰) · badverdict(선언에 없는 결론의 대응) · badvalue(새 결론 하나와 선언에 없는 쓰기 항목을 값으로 든 그 대응) · wrongrange(새 결론 하나와 범위가 `intake`가 아닌 첫 쓰기 항목을 값으로 든 그 대응) ·
+    # unusedintake(어느 대응도 들지 않는 범위 `intake`의 새 쓰기 항목). 값을 선언에서 읽어 만든다.
+    _iqf="$SBX/conv-iw-$1.md"
+    _iq1=$(dn_names "$IWW_KEY" "$CONV_TRK" | sed -n 1p); _iqv=${_iq1%%=*}
+    _iqn=
+    for _iqx in $(dn_names "$WRI_KEY" "$CONV_TRK"); do [ "$(wr_range_of "$_iqx" "$CONV_TRK" | sed -n 1p)" = intake ] || { _iqn=$_iqx; break; }; done
+    LC_ALL=C awk -v mode="$1" -v kw="- \`$IWW_KEY\`" -v ki="- \`$WRI_KEY\`" -v kr="- \`$WRR_KEY\`" -v kv="- \`$IWV_KEY\`" -v p1=" $_iq1" -v v1="$_iqv" -v ni="$_iqn" '{
+        sub(/\r$/, ""); t = $0; sub(/^[ \t]+/, "", t)
+        isw = (substr(t, 1, length(kw)) == kw); isi = (substr(t, 1, length(ki)) == ki); isr = (substr(t, 1, length(kr)) == kr); isv = (substr(t, 1, length(kv)) == kv)
+        if (isv && (mode == "badvalue" || mode == "wrongrange")) $0 = $0 " ti-zz-new"
+        if (isw && p1 != " ") {
+            if (mode == "dropverdict") { while ((i = index($0, p1)) > 0) $0 = substr($0, 1, i - 1) substr($0, i + length(p1)) }   # 모든 자리를 지운다(.ps1의 Replace와 같다)
+            if (mode == "dupverdict") $0 = $0 " " v1 "=none"
+            if (mode == "noeq") $0 = $0 " zz-noeq"
+            if (mode == "badverdict") $0 = $0 " ti-zz-fixture=none"
+            if (mode == "badvalue") $0 = $0 " ti-zz-new=wr-zz-fixture"
+            if (mode == "wrongrange" && ni != "") $0 = $0 " ti-zz-new=" ni
+        }
+        if (mode == "unusedintake" && isi) $0 = $0 " wr-zz-fixture"
+        if (mode == "unusedintake" && isr) $0 = $0 " wr-zz-fixture=intake"
+        print }' "$CONV_TRK" > "$_iqf"
+    printf '%s' "$_iqf"
 }
 wt_fixture() { # <모드> → 조각 사본(실제 파일을 건드리지 않는다). 모드 — wdrop(둘째 쓰기 표의 첫 wr- 행을 지운다) · wmove(첫 쓰기 표의 첫 wr- 행을 둘째 표로 옮긴다) ·
     # in-{tight|indent|bare}(둘째 쓰기 표의 첫 wr- 행 뒤에 선언 밖 이름의 행을 그 꼴로 더한다) · wout(조각 끝, 표 밖에 wr- 행 하나를 더한다) ·
@@ -2417,6 +2468,11 @@ chk "F161: 통제 - 선언에 없는 wr- 토큰을 든 스킬 · 쓰기가 없�
 chk "F162: 통제 - 선언에 없는 tl- 토큰을 든 스킬의 루트 사본에서 잔재가 하나 늘고, 판별 선언에 없는 스킬이 판별 포인터를 든 루트 사본에서 어긋남이 하나 는다" "$(( $(dx_stray "" "$(rd_root_fixture tlstray)") - $(dx_stray) ))|$(( $(ds_site_bad "" "$(rd_root_fixture ptrextra)") - $(ds_site_bad) ))" "1|1"
 chk "F163: 통제 - 판별 절차 표지를 한 번 더 적은 조각 사본에서 어긋남이 하나 는다" "$(( $(dt_table_bad "$(tk_fixture dtmark2)") - $(dt_table_bad) ))" "1"
 chk "F164: 통제 - README를 지운 보관 디렉터리 사본에서 어긋남이 하나 는다" "$(( $(rc_readme_bad "$(rc_fixture noreadme)") - $(rc_readme_bad) ))" "1"
+# (F165~F170 · M101) **유입 쓰기** — 선언 위생은 등록표 행(`F165`~`F167`)이 내고, 여기는 추출 positive-control 하나 · 본 검사 하나 · 그 통제 하나다(`control-reads-delta`).
+chk "F168: 유입 쓰기 추출 positive-control(대응 토큰 · 유입 선별 결론 이름이 각각 1 이상)" "$([ "$(dn_names "$IWW_KEY" "$CONV_TRK" | grep -c .)" -ge 1 ] && [ "$(dn_names "$IWV_KEY" "$CONV_TRK" | grep -c .)" -ge 1 ] && echo ok || echo no)" "ok"
+chk "F169: 본 검사 - 유입 선별 결론마다 tracker-intake-writes의 대응이 정확히 하나이고, 값이 none이거나 범위 intake의 선언된 쓰기 항목이며, 범위 intake의 쓰기 항목이 모두 값으로 든다" "$(iw_bad)" "0"
+_iwb169=$(iw_bad)
+chk "F170: 통제 - 갈래마다 한 가지를 바꾼 조각 사본(대응 없는 결론 · 대응이 둘인 결론 · 등호 없는 토큰 · 선언 밖 결론의 대응 · 선언된 쓰기 항목이 아닌 값 · 범위가 intake가 아닌 값 · 어느 대응도 들지 않는 intake 쓰기 항목)에서 어긋남이 하나씩 는다" "$(( $(iw_bad "$(iw_fixture dropverdict)") - _iwb169 ))|$(( $(iw_bad "$(iw_fixture dupverdict)") - _iwb169 ))|$(( $(iw_bad "$(iw_fixture noeq)") - _iwb169 ))|$(( $(iw_bad "$(iw_fixture badverdict)") - _iwb169 ))|$(( $(iw_bad "$(iw_fixture badvalue)") - _iwb169 ))|$(( $(iw_bad "$(iw_fixture wrongrange)") - _iwb169 ))|$(( $(iw_bad "$(iw_fixture unusedintake)") - _iwb169 ))" "1|1|1|1|1|1|1"
 fi
 # === Part G — 상호참조 무결성(M34 · M35에서 규약 문서 **집합**으로 일반화) ====
 # (M34) Part F가 문서의 **자기서술**을 집행한다면, Part G는 문서 **사이를 잇는 참조**를 집행한다 —
@@ -4927,6 +4983,33 @@ claim_stale() { # <retro 경로> <행 키 목록> → 그 표에서 상태가 �
 key_with_stat() { # <retro 경로> <상태 값> → 그 상태인 **첫 행의 키**(없으면 빈 출력)
     retro_pairs "$1" | LC_ALL=C awk -v s="$2" '$2 == s { print $1; exit }'
 }
+# (M101 · `rf-128`) **통제는 지울 · 먹일 열린 행이 있어야 뜻이 있다** — `O24`는 실물 최상단 표의 첫 미반영 키를 `claim_stale`에 먹였고, 소실 통제는 직전 섹션의 첫 열린 키를 지웠다.
+# 후속 표의 행이 모두 반영 · 처분인 상태는 정상이다(2026-11-30 마지막 열린 행을 승격하자 났다) — 그때 통제가 물 것이 없어 붉었다. 열린 행이 없으면 **합성 미반영 행(`rf-00`) 하나를**
+# 최상단 표(소실 통제에서는 직전 표에도)에 더한 사본을 기준으로 쓴다 — `rf-119`가 합성 반영 행을 더한 방식이다. 열린 행이 있으면 입력은 이 갈래 전과 같다. 통제 `O129`. `.ps1` 사본도 같다.
+rt_open_fixture() { # [원본 회고] → 직전 섹션 표 끝과 최상단 표(마커 창 끝)에 합성 미반영 행(`rf-00`) 하나를 더한 사본
+    _rtof="$SBX/retro-open.md"
+    LC_ALL=C awk -v mk="$RBLK" -v un="$RUNDONE" '
+        BEGIN { row = "| `rf-00` **synthetic open row** | - | **" un "** | - |" }
+        substr($0, 1, 3) == "## " { s++; if (s == 3 && !added) { print row; added = 1 } }
+        index($0, "<!-- " mk ":end -->") > 0 && !top { print row; top = 1 }
+        { print }
+        END { if (s == 2 && !added) print row }' "${1:-$RETRO}" > "$_rtof"
+    printf '%s' "$_rtof"
+}
+rt_open_claim() { # [회고 경로] → O24의 통제 값 — 최상단 표의 첫 미반영 키를 claim_stale에 먹인 값, 없으면 합성 미반영 행 사본의 값
+    _rtoc=$(key_with_stat "${1:-$RETRO}" "$RUNDONE")
+    if [ -n "$_rtoc" ]; then claim_stale "${1:-$RETRO}" "$_rtoc"; else claim_stale "$(rt_open_fixture "${1:-$RETRO}")" rf-00; fi
+}
+rt_zero_open_fixture() { # [원본 회고] → 최상단 표(마커 창)의 미반영 · 미결 행을 모두 처분으로 바꾼 사본
+    _rtzf="$SBX/retro-zero-open.md"
+    LC_ALL=C awk -v mk="$RBLK" -v un="$RUNDONE" -v pe="$RPEND" -v dp="$RDISP" '
+        index($0, "<!-- " mk ":start -->") > 0 { inb = 1; print; next }
+        index($0, "<!-- " mk ":end -->") > 0 { inb = 0; print; next }
+        inb && substr($0, 1, 1) == "|" { n = split($0, f, "|"); if (n >= 5) { v = f[4]; gsub(/[* ]/, "", v)
+            if (v == un || v == pe) { f[4] = " **" dp "** "; o = f[1]; for (i = 2; i <= n; i++) o = o "|" f[i]; print o; next } } }
+        { print }' "${1:-$RETRO}" > "$_rtzf"
+    printf '%s' "$_rtzf"
+}
 retro_out_fixture() { # 마커 창 **밖**에 행 키를 가진 행을 하나 덧붙인 사본
     # 창을 최상단 섹션 밖으로 넓히는 회귀를 무는 자리다. 과거 섹션 표에는 행 키가 없어 창을 넓혀도
     # 키 집합이 변하지 않으므로(구현 중 실측: 넓힌 변이가 초록이었다) **키 있는 행을 밖에 둬야** 갈린다.
@@ -5094,7 +5177,7 @@ chk "O20: 행 키 추출 positive-control(>0)" "$([ "$(retro_keys "$RETRO" | gre
 chk "O21: 본 검사 - 선언된 행 키가 전부 최상단 표에 실재한다" "$(claim_missing "$RETRO" "$(mst_claims)")" "0"
 chk "O22: 픽스처 통제 - 표에 없는 키를 주면 잡는다" "$(claim_missing "$RETRO" zzz-key-gone)" "1"
 chk "O23: 본 검사 - 회고가 본 릴리즈 위에 선 마일스톤의 선언 중 미반영 0개" "$(claim_stale "$RETRO" "$(target_claims "$MDIR" "$RVER" "$CHLOG" "${RSINCE:-0}")")" "0"
-chk "O24: 픽스처 통제 - 미반영 행의 키를 주면 잡는다" "$(claim_stale "$RETRO" "$(key_with_stat "$RETRO" "$RUNDONE")")" "1"
+chk "O24: 픽스처 통제 - 미반영 행의 키를 주면 잡는다(최상단 표에 미반영 행이 없으면 합성 미반영 행 · M101 rf-128)" "$(rt_open_claim)" "1"
 chk "O25: 음성 통제 - 반영된 행의 키는 세지 않는다" "$(claim_stale "$RETRO" "$(key_with_stat "$RETRO" "$RFIRST")")" "0"
 chk "O28: 갱신 주기 병기어가 재서술처 둘에 공존" "$(scope_tok "$ROOT/skills/release/SKILL.md" "$RCAD")$(scope_tok "$ROOT/docs/commands.md" "$RCAD")" "yesyes"
 chk "O29: 집은 행 병기어가 재서술처 둘에 공존" "$(scope_tok "$ROOT/skills/milestone/SKILL.md" "$RPICK")$(scope_tok "$ROOT/skills/milestone/template.md" "$RPICK")" "yesyes"
@@ -5557,7 +5640,9 @@ rt_done_fixture() { # [원본 회고] → 직전 섹션 표 끝과 최상단 표
 }
 rt_lost_base() { # [회고 경로] → 소실 통제의 기준 경로(섹션 하나뿐이면 직전 섹션을 붙이고, 지울 반영 행이 없으면 합성 반영 행을 더한 사본)
     if [ "$(rt_sec_count "${1:-$RETRO}")" -lt 2 ]; then _rtlb=$(rt_sec_fixture prev "${1:-$RETRO}"); else _rtlb=${1:-$RETRO}; fi
-    if [ -z "$(rt_done_key "$_rtlb")" ]; then rt_done_fixture "$_rtlb"; else printf '%s' "$_rtlb"; fi
+    if [ -z "$(rt_done_key "$_rtlb")" ]; then _rtlb=$(rt_done_fixture "$_rtlb"); fi
+    if [ "$(rt_prev_open "$_rtlb" | grep -c .)" -eq 0 ]; then _rtlb=$(rt_open_fixture "$_rtlb"); fi   # (M101 · rf-128) 지울 열린 행이 없으면 합성 미반영 행
+    printf '%s' "$_rtlb"
 }
 rt_lost_ctl_on() { # <기준 경로> → 그 기준 대비 「열린 행을 지운 사본 | 처분으로 옮긴 사본 | 반영이던 행을 지운 사본」의 소실 증가(지울 반영 행이 없으면 셋째 칸 none)
     _rtcb=$1; _rtc0=$(rt_open_lost "$_rtcb")
@@ -5593,6 +5678,10 @@ _rtgb=$(rt_lost_base); _rtgk=$(rt_prev_rows "$_rtgb" | LC_ALL=C awk -v d="$RFIRS
 if [ -z "$_rtgk" ]; then _rtgv=nokey; else _rtgf=$(rt_lost_fixture drop "$_rtgb" "$_rtgk"); _rtgc=$(rt_done_key "$_rtgf")
     if [ -z "$_rtgc" ] || retro_keys "$_rtgf" | LC_ALL=C grep -qxF -- "$_rtgc"; then _rtgv=intop; else _rtgv=gone; fi; fi
 chk "O128: 반영 행 통제 - 직전 표에 반영 행이 없는 두 섹션 사본에서 O126이 합성 반영 행으로 셋째 칸을 채우고, 그 사본 그대로를 기준으로 하면 셋째 칸이 none이다(공허한 0이 아니다) · 직전 첫 반영 키를 최상단에서 지운 사본에서 고른 키가 최상단에 있다" "$(rt_lost_ctl "$(rt_sec_fixture nodone)")|$(rt_lost_ctl_on "$(rt_sec_fixture nodone)" | LC_ALL=C awk -F'|' '{ print $3 }')|$(rt_prev_rows "$(rt_sec_fixture nodone)" | LC_ALL=C awk -v d="$RFIRST" '$2 == d' | grep -c .)|$_rtgv" "1|0|0|none|0|intop"
+# (O129 · M101 · `rf-128`) **열린 행 0 통제** — 최상단 표의 미반영 · 미결 행을 모두 처분으로 바꾼 사본에서 O24의 값 · O126 통제 · 섹션 하나 사본(O127)과 반영 행 없는 사본(O128)의 소실 통제가
+# 열린 행이 있는 표에서와 같다. 합성 미반영 행 갈래가 없으면 그 사본에서 0이 나온다.
+_rtz=$(rt_zero_open_fixture)
+chk "O129: 열린 행 0 통제 - 최상단 표에 열린 행이 없는 사본에서 O24의 값 · O126 통제 · 섹션 하나와 반영 행 없는 사본의 소실 통제가 1 / 1|0|0 / 1|0|0 / 1|0|0이다" "$(rt_open_claim "$_rtz")/$(rt_lost_ctl "$_rtz")/$(rt_lost_ctl "$(rt_sec_fixture one "$_rtz")")/$(rt_lost_ctl "$(rt_sec_fixture nodone "$_rtz")")" "1/1|0|0/1|0|0/1|0|0"
 fi
 
 # === Part P — 완료 기준 대조 (M55) ============================================
