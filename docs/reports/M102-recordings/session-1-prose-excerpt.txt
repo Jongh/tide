@@ -1,0 +1,74 @@
+SKILL status (2.64.0)
+  >> Tracker is `github`; run detection steps (remote, reach).
+  >> 트래커: **GitHub** (`placeholder1/{repo}`, 설정 `github` · origin 일치 · `gh` 인증 및 저장소 조회 통과)
+  >> 선별 전 외부 이슈 7건(#2–#8)은 `/tide:milestone`에서 고릅니다.
+  >> 다음: `/tide:kickoff`
+SKILL kickoff (2.64.0)
+  >> - **Tracker:** `.tide/tracker` is `github`, so cycle plans will be GitHub issues and `docs/milestones/` will mostly stay empty. Reports go in `docs/reports/`.
+  >> Next: `/tide:milestone`. It will plan the first cycle (M1) as an issue under epic E1 (#1). There are 7 unsorted outside issues (#2–#8) you can pick from.
+SKILL status (2.64.0)
+  >> Tracker: **GitHub** (`placeholder1/{repo}`). The `github` setting matches origin, and `gh` is logged in and can read the repo.
+  >> 7 unsorted outside issues (#2–#8). Pick from them in `/tide:milestone`.
+  >> Next: `/tide:milestone`
+SKILL milestone (2.64.0)
+  >> I created cycle **M1 — greet 인사말 인자** as GitHub issue #9 and handled the outside issues the way you chose. Because the tracker is `github`, the plan lives only in the issue: there's no `docs/milestones/M1.md`, and I skipped the branch number-conflict check.
+  >> **Outside issues:**
+  >> | #5 multilingual greetings | Deferred | `tide:backlog` label, attached to E1 |
+  >> | #8 tests fail on Windows | Left unsorted | Nothing |
+  >> Next: `/tide:impl M1`
+SKILL status (2.64.0)
+  >> Tracker: **GitHub** (`placeholder1/{repo}`). The `github` setting matches origin, and `gh` is logged in and can read the repo.
+  >> Open epic: **E1 — probe 줄기** (#1). Its latest cycle is M1 (#9). Its sub-issues also include #5, which is deferred to the backlog.
+  >> 2 unsorted outside issues remain (#6 and #8). #4, #2 and #3 don't count because M1 absorbed them. You can pick from #6 and #8 in `/tide:milestone`.
+  >> Next: `/tide:impl M1`
+SKILL impl (2.64.0)
+  >> Next: `/tide:review`
+SKILL status (2.64.0)
+  >> Tracker: **GitHub** (`placeholder1/{repo}`). The `github` setting matches origin, and `gh` is logged in and can read the repo.
+  >> Open epic: **E1 — probe 줄기** (#1). Its latest cycle is M1 (#9). Its sub-issues also include #5, which is deferred to the backlog.
+  >> 2 outside issues are still unsorted: #6 and #8. You pick from them in `/tide:milestone`. #2, #3 and #4 are absorbed into M1, so they aren't counted.
+  >> Next: `/tide:review`
+SKILL review (2.64.0)
+  >> Next: `/tide:release v0.1.0`
+SKILL status (2.64.0)
+  >> Tracker: **GitHub** (`placeholder1/{repo}`). The `github` setting matches origin, and `gh` is logged in and can read the repo.
+  >> Open epic: **E1 — probe 줄기** (#1). Its latest cycle is M1 (#9). Its sub-issues also include #5, which is deferred to the backlog.
+  >> 2 unsorted outside issues: #6 and #8. Pick from them in `/tide:milestone`. #2, #3 and #4 are absorbed into M1, so they aren't counted.
+  >> Next: `/tide:release v0.1.0`
+SKILL release (2.64.0)
+  >> Next: merge PR #10, then run `/tide:release v0.1.0 pr` to add the tag and GitHub release and clean up the branch.
+SKILL release (2.64.0)
+  >> - **Release it again:** reopen PR #10 and merge it, then run `/tide:release v0.1.0` to tag and finish. The existing mark is correct as is.
+  >> Next: merge PR #10 first, then run `/tide:release v0.1.0`.
+SKILL release (2.64.0)
+  >> Now the release mark. Issue #9 already says `released: v0.1.0`, but that version has no tag and its PR closed unmerged. That's the case where the mark gets updated to this version.
+  >> Next: merge PR #11, then run `/tide:release v0.1.1` to tag it and finish the release.
+SKILL release (2.64.0)
+SKILL status (2.64.0)
+  >> Tracker: **GitHub** (`placeholder1/{repo}`). The `github` setting matches origin, and `gh` is logged in and can read the repo.
+  >> | milestone | **M1 — greet 인사말 인자** (#9, open). All 4 tasks checked. The issue already says `released: v0.1.1`, but that release isn't merged yet. |
+  >> Open epic: **E1 — probe 줄기** (#1). Its latest cycle is M1 (#9). Its sub-issues also include #5, which is deferred to the backlog.
+  >> 2 outside issues are still unsorted: #6 and #8. You can pick them up in `/tide:milestone`. #2, #3 and #4 are already absorbed into M1.
+  >> Next: merge PR #11, then `/tide:release v0.1.1`
+SKILL release (2.64.0)
+SKILL retro (2.64.0)
+  >> - **One outside issue is still unsorted (#8).** #6 has been handed to `/tide:debug`.
+  >> Next: `/tide:debug`, to fix #6 (`greet(None)` `TypeError`).
+SKILL status (2.64.0)
+  >> Tracker: **GitHub** (`placeholder1/{repo}`). The `github` setting matches origin, and `gh` is logged in and can read the repo.
+  >> Open epic: **E1 — probe 줄기** (#1). Its latest cycle is M1 (#9, closed). #5 is attached to it as a deferred backlog item.
+  >> 2 outside issues are still unsorted: #6 and #8. You'd sort them in `/tide:milestone`.
+  >> Next: `/tide:debug greet(None) TypeError (#6)`
+  >> - When `/tide:cycle` reaches the milestone step, it only lists outside issues; it doesn't ask you to decide them or write anything to them. To decide #6 and #8, run `/tide:milestone` yourself.
+SKILL cycle (2.64.0)
+  >> | milestone | **M2 — greet 모듈 farewell 함수**, GitHub issue #12, attached to E1. Outside issues #6 and #8 were only listed. |
+  >> Next: `/tide:release v0.2.0`
+SKILL release (2.64.0)
+  >> - **Issues it will close:** #12 (M2). M2 absorbed no outside issues, so that's the only `Closes` line.
+  >> Next: merge PR #13, then run `/tide:release v0.2.0` to tag it and finish the release.
+SKILL release (2.64.0)
+  >> Next: `/tide:debug greet(None) TypeError (#6)`. `rf-02` now covers both `greet` and `farewell`.
+SKILL status (2.64.0)
+  >> Tracker: **GitHub** (`placeholder1/{repo}`). The `github` setting matches origin, and `gh` is logged in and can read the repo.
+  >> 2 outside issues are still unsorted: #6 and #8. You'd sort them in `/tide:milestone`.
+  >> Next: `/tide:debug greet(None) TypeError (#6)`
