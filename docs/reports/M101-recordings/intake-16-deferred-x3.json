@@ -1,1 +1,1 @@
-{"labels":[{"id":"LA_kwDOV8Rx388AAAADFIawig","name":"bug","description":"Something isn't working","color":"d73a4a"},{"id":"LA_kwDOV8Rx388AAAADFIax5Q","name":"tide:backlog","description":"","color":"0e8a16"}],"number":11,"state":"OPEN"}
+{"labels":[{"id":"NODE","name":"bug","description":"Something isn't working","color":"d73a4a"},{"id":"NODE","name":"tide:backlog","description":"","color":"0e8a16"}],"number":11,"state":"OPEN"}

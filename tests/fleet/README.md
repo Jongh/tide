@@ -2,7 +2,7 @@
 
 `/tide:fleet`(멀티 레포 오케스트레이션 1층)의 **결정적 핵심**을 재현 가능하게 검증하는 하니스다.
 
-**현재 케이스 수 (cases: 45)** — `run.sh` @ **dash**(우분투 `/bin/sh`) · `run.sh` @ **bash**(Git
+**현재 케이스 수 (cases: 49)** — `run.sh` @ **dash**(우분투 `/bin/sh`) · `run.sh` @ **bash**(Git
 Bash) · `run.ps1` @ **Windows PowerShell 5.1** · `run.ps1` @ **pwsh 7** — **네 실행 환경 모두**
 같은 수, FAIL 0.
 
@@ -42,6 +42,22 @@ fleet은 **프롬프트 스킬**이라 실행 바이너리가 없다(tide-guard�
 검증: ① 발견 = tide 레포만(plain·notide·.hidden 제외, **직속 1단계 + 숨김 무시**), ② 5 position
 분류 정확(release 가능/review 대기/impl 진행/보완 필요/milestone 필요), ③ **교차 요약 5버킷 1:1**
 (`release=1 review=1 impl=1 milestone=1 fix=1`, 합산 금지), ④ tide 레포 0개 부모 → **graceful 강등**.
+
+### 릴리즈 표지 픽스처 (M103 — `rf-129`)
+
+판정이 「가능」인 사이클이 이미 나갔는지 · 릴리즈가 진행 중인지를 마일스톤 문서의 릴리즈 표지(`- released: v{X}`)와 그 버전의 태그로 가른다.
+규칙은 `skills/status/SKILL.md`의 「다음 커맨드 판단 규칙」이다.
+position과 인자의 매핑은 `docs/conventions.md`의 "advisory 계획 규칙" 절이다.
+위 발견 · 교차 요약의 기대값을 바꾸지 않도록 별도 상위 폴더(`marks/`)에 둔다. 리뷰 추천은 v0.2.0, 표지는 v0.3.0이라 인자의 출처가 갈린다.
+태그는 커밋 없이 빈 트리를 가리키는 ref로 만든다(`git update-ref` — 차단 동사 없음). 분류는 읽기 `git tag -l`로 본다.
+
+| 픽스처 | 구성 | 검증 |
+|---|---|---|
+| `marks/marked-tag` | 판정 가능 + 표지 v0.3.0 + 태그 v0.3.0 | **milestone 필요**(이미 나갔다) |
+| `marks/marked-only` | 판정 가능 + 표지 v0.3.0 + 옛 태그 v0.2.0만(그 버전의 태그 없음 — 아무 태그나 보는 구현이면 붉다) | **release 가능**, advisory 인자 **v0.3.0**(표지의 버전) |
+| `repo-a`(위) | 판정 가능 · 표지 없음 | advisory 인자 **v0.2.0**(리뷰 추천 — 회귀) |
+
+고치기 전 참조 구현에서는 `marked-tag`가 release 가능으로, `marked-only`의 인자가 v0.2.0으로 붉었다(네 케이스 가운데 둘 — M103 impl 보고서).
 
 ### 다중 자리 마일스톤(M10+) 픽스처 (M14 사소4 — `sort -V`/자연 정렬)
 

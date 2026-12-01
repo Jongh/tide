@@ -55,8 +55,24 @@ classify() { # <repo> → 라벨
     [ -f "$r/docs/reports/${n}-impl.md" ]   || { echo "impl-inprogress"; return; }  # impl 진행
     [ -f "$r/docs/reports/${n}-review.md" ] || { echo "review-pending"; return; }   # review 대기
     if grep -q '불가' "$r/docs/reports/${n}-review.md"; then echo "needs-fix"; return; fi      # 보완 필요
-    if grep -q '가능' "$r/docs/reports/${n}-review.md"; then echo "release-ready"; return; fi  # release 가능
+    if grep -q '가능' "$r/docs/reports/${n}-review.md"; then                                   # 판정 가능
+        # (M103 · rf-129) 릴리즈 표지와 그 버전의 태그가 함께 있으면 이미 나갔다 → milestone 필요. 표지만 있으면 release 가능(인자는 표지).
+        mk=$(release_mark "$ms")
+        if [ -n "$mk" ] && [ -n "$(git -C "$r" tag -l "$mk" 2>/dev/null)" ]; then echo "milestone-needed"; return; fi
+        echo "release-ready"; return                                                           # release 가능
+    fi
     echo "unknown"
+}
+release_mark() { LC_ALL=C sed -n 's/^- released: \(v[0-9][0-9.]*\).*$/\1/p' "$1" | head -1; }   # <마일스톤 문서> → 표지 버전(없으면 빈 값)
+# (M103 · rf-129) `release 가능`의 advisory 인자 — 표지가 있으면 표지의 버전, 없으면 리뷰의 추천 버전(규약 "advisory 계획 규칙" 절의 매핑)
+release_arg() { # <repo> → v{X}
+    ms=$(ls "$1"/docs/milestones/M*.md 2>/dev/null | sort -V | tail -1)   # locale-exempt: version-sort (classify와 같은 자리)
+    mk=$(release_mark "$ms")
+    if [ -n "$mk" ]; then echo "$mk"; return; fi
+    LC_ALL=C sed -n 's/.*\*\*\(v[0-9][0-9.]*\) .*/\1/p' "$1/docs/reports/$(basename "$ms" .md)-review.md" | head -1
+}
+mk_tag() { # <repo> <태그 이름> — 커밋 없이 빈 트리를 가리키는 태그 ref를 만든다(차단 동사 없이 · 읽기 `git tag -l`이 그 이름을 낸다)
+    _mt=$(git -C "$1" hash-object -w -t tree /dev/null); git -C "$1" update-ref "refs/tags/$2" "$_mt"
 }
 # --- 교차 요약(참조 구현): position 1:1 카운트 (정규 일곱 버킷, 합산 금지) ---
 summarize() { # <parent> → "release=N review=N impl=N milestone=N fix=N dbgopen=N dbgrel=N"
@@ -213,6 +229,21 @@ chk "분류 repo-f = debug 세션 열림 (사이클 규칙보다 우선)" "$(cla
 chk "분류 repo-g = debug 릴리즈 가능 (리뷰 판정보다 우선)" "$(classify "$G")" "debug-release-ready"
 chk "분류 repo-h = 잔재 phase=debug는 position이 아니다" "$(classify "$H2")" "release-ready"
 chk "숨김 디렉터리(.hidden-svc) 미발견" "$(discover "$P" | grep -c hidden)" "0"
+
+# --- (M103 · rf-129) 릴리즈 표지 픽스처 — 판정 가능인 사이클이 이미 나갔는가 · 릴리즈 진행 중인가 ---
+# 별도 상위 폴더에 둔다(위 발견 · 교차 요약의 기대값을 바꾸지 않는다). 리뷰 추천은 v0.2.0, 표지는 v0.3.0이라 인자의 출처가 갈린다.
+MK="$SBX/marks"
+for _m in marked-tag marked-only; do
+    _r="$MK/$_m"; mkdir -p "$_r/docs/milestones" "$_r/docs/reports"; git -C "$_r" init -q
+    printf '# M1\n\n- released: v0.3.0\n' > "$_r/docs/milestones/M1.md"; printf '# M1 impl\n' > "$_r/docs/reports/M1-impl.md"
+    printf '## release verdict\n\n**가능** — 추천: **v0.2.0 (minor)**\n' > "$_r/docs/reports/M1-review.md"
+done
+mk_tag "$MK/marked-tag" v0.3.0
+mk_tag "$MK/marked-only" v0.2.0   # (M103 리뷰 권장 1) 다른 버전의 태그만 있다 — 「그 버전의」 태그를 묻는지 가린다(아무 태그나 보면 붉다)
+chk "표지 + 태그: 이미 나갔다 → milestone 필요" "$(classify "$MK/marked-tag")" "milestone-needed"
+chk "표지만(그 버전의 태그 없음 · 옛 태그 v0.2.0 있음): 릴리즈 진행 중 → release 가능" "$(classify "$MK/marked-only")" "release-ready"
+chk "표지만: release 인자는 표지의 버전(리뷰 추천 v0.2.0이 아니다)" "$(release_arg "$MK/marked-only")" "v0.3.0"
+chk "표지 없음(repo-a): release 인자는 리뷰 추천 — 회귀" "$(release_arg "$A")" "v0.2.0"
 chk "교차 요약 일곱 버킷 1:1" "$(summarize "$P")" "release=2 review=1 impl=1 milestone=1 fix=1 dbgopen=1 dbgrel=1"
 
 # graceful 강등: tide 레포 0개인 부모
