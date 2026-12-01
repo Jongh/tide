@@ -20,9 +20,10 @@ M101-T04에서 비공개 GitHub 시험 저장소(`tide-tracker-probe`)에 외부
 | 키 이름 꼴 | 이름에 `token` · `secret` · `password` · `passwd` · `private_key` · `api_key`가 든 JSON 키의 비어 있지 않은 문자열 값 | 0 | 0 | 1 | 해당 없음 |
 | 계정 이름 | GitHub 계정 문자열(대소문자 무시) | 537 | 0 | 1 | `placeholder1` |
 | 계정 숫자 ID | 계정의 숫자 ID와 같은 수(앞뒤가 숫자가 아닌 자리) | 34 | 0 | 1 | `1` |
-| 노드 ID | `"node_id":"…"`의 값 | 37 | 0(37건 모두 `NODE`) | 1 | `NODE` |
+| 노드 ID | `"node_id":"…"`의 값과, GraphQL 노드 ID 꼴(대문자 1~4자 · `_kw` · 영숫자 여섯 자 이상 — 라벨 `LA_…` 등). M101은 앞의 것만 찾았고 GraphQL 꼴은 M103이 더했다(`rf-131`) | 37 + 28 | 0 | 1(`"id":"IC_…"` 꼴) | `NODE` |
 | 아바타 URL | `avatars.githubusercontent.com/u/{숫자}` | 17 | 0 | 1 | `https://avatars.example/u` |
 
+- 노드 ID의 37건은 M101이 `"node_id"` 값에서 센 원본 건수다(`intake-14-epic-sub-issues.json` 21 · `intake-20-x4-timeline.json` 16). 28건은 M103이 이 정제본에서 센 GraphQL 꼴 라벨 ID다 — `intake-01-open-list-before.json` 6 · `intake-03-backlog-before.json` 1 · `intake-10-open-list-after.json` 9 · `intake-12-backlog-after.json` 3 · `intake-16-deferred-x3.json` 2 · `intake-23-open-list-final.json` 7. M103은 이 여섯 파일을 바이트로 읽어 값만 `NODE`로 바꿨고, 바꾼 뒤 같은 명령으로 0건 · 합성 통제 한 줄로 1건을 확인했다. 여섯 파일 모두 JSON으로 읽히고 바꾸기 전과 꼴(원소 1개 배열 포함 · 배열 길이)이 같다. 저장소 이력에는 옛 값이 남아 있다(이력은 다시 쓰지 않는다). 시험 저장소는 이미 지워졌다.
 - 값 패턴과 키 이름 꼴은 원본에서 0건이었다. 그래서 두 항목의 양성은 항목마다 한 줄씩 심은 합성 문자열로만 확인했다. 나머지 넷은 원본에서 양성이었고 합성 통제도 함께 돌렸다.
 - **남긴 것**(2026-11-30 사용자 확인) — 저장소 이름 `tide-tracker-probe`, 이슈 · PR 번호(1~19), 이슈 · 댓글 · 이벤트의 숫자 ID, 생성 시각이다. 정제본에 남은 메일 꼴 문자열은 `git@github.com` 하나다(저장소의 SSH 주소).
 - 외부 이슈의 제목 · 본문 · 댓글은 이 실측을 위해 만든 문장만이다.

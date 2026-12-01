@@ -84,8 +84,37 @@ function Classify($r) {
     if (-not (Test-Path $rev)) { return 'review-pending' }
     $c = Get-Content $rev -Raw
     if ($c.Contains($BAD)) { return 'needs-fix' }
-    if ($c.Contains($OK))  { return 'release-ready' }
+    if ($c.Contains($OK))  {
+        # (M103 rf-129) a release mark plus the tag of that version means the cycle already went out -> milestone-needed;
+        # a mark without the tag means the release is in progress -> release-ready (its argument is the mark).
+        $mk = ReleaseMark $ms.FullName
+        if ($mk -ne '' -and (& git -C $r tag -l $mk 2>$null)) { return 'milestone-needed' }
+        return 'release-ready'
+    }
     return 'unknown'
+}
+function ReleaseMark([string]$path) {   # milestone doc -> mark version ('' when none)
+    foreach ($l in [System.IO.File]::ReadAllLines($path)) {
+        $m = [regex]::Match($l, '^- released: (v[0-9][0-9.]*)')
+        if ($m.Success) { return $m.Groups[1].Value }
+    }
+    return ''
+}
+# (M103 rf-129) advisory argument of release-ready -- the mark's version when there is one, else the review's recommendation
+function ReleaseArg($r) {
+    $ms = Get-ChildItem (Join-Path $r 'docs\milestones') -Filter 'M*.md' -ErrorAction SilentlyContinue |
+        Sort-Object { [int]([regex]::Match($_.BaseName, '\d+').Value) } | Select-Object -Last 1
+    $mk = ReleaseMark $ms.FullName
+    if ($mk -ne '') { return $mk }
+    $c = Get-Content (Join-Path $r ('docs\reports\' + $ms.BaseName + '-review.md')) -Raw
+    return [regex]::Match($c, '\*\*(v[0-9][0-9.]*) ').Groups[1].Value
+}
+# a tag ref pointing at the empty tree -- no commit needed and no blocked verb (the read `git tag -l` lists the name)
+function MkTag($r, [string]$name) {
+    $e = Join-Path $sbx 'empty.bin'
+    if (-not (Test-Path $e)) { [System.IO.File]::WriteAllBytes($e, [byte[]]@()) }
+    $t = & git -C $r hash-object -w -t tree $e
+    & git -C $r update-ref ('refs/tags/' + $name) $t
 }
 # --- cross-summary reference: 1:1 position counts (canonical 7 buckets, no lumping) ---
 function Summarize($parent) {
@@ -267,6 +296,22 @@ try {
     Chk "classify repo-g = debug-release-ready (wins over review verdict)" (Classify $G) 'debug-release-ready'
     Chk "classify repo-h = stale phase=debug is not a position" (Classify $H2) 'release-ready'
     Chk "hidden dir (.hidden-svc) not discovered" ([bool]((Discover $P) -match 'hidden')).ToString() 'False'
+
+    # --- (M103 rf-129) release-mark fixtures -- did a release-able cycle already go out, or is its release in progress ---
+    # A separate parent keeps the discovery / summary expectations above unchanged. Review recommends v0.2.0, the mark says v0.3.0.
+    $MK = Join-Path $sbx 'marks'
+    foreach ($m in @('marked-tag', 'marked-only')) {
+        $rr = Join-Path $MK $m; GitInit $rr
+        W (Join-Path $rr 'docs\milestones\M1.md') "# M1`n`n- released: v0.3.0"
+        W (Join-Path $rr 'docs\reports\M1-impl.md') '# M1 impl'
+        W (Join-Path $rr 'docs\reports\M1-review.md') ("## release verdict`n`n**" + $OK + "** -- rec: **v0.2.0 (minor)**`n")
+    }
+    MkTag (Join-Path $MK 'marked-tag') 'v0.3.0'
+    MkTag (Join-Path $MK 'marked-only') 'v0.2.0'   # (M103 review rec 1) only an older tag -- tells 'the tag of that version' from 'any tag'
+    Chk "mark + tag: already out -> milestone-needed" (Classify (Join-Path $MK 'marked-tag')) 'milestone-needed'
+    Chk "mark only (no tag of that version, older tag v0.2.0): release in progress -> release-ready" (Classify (Join-Path $MK 'marked-only')) 'release-ready'
+    Chk "mark only: release argument is the mark (not the review's v0.2.0)" (ReleaseArg (Join-Path $MK 'marked-only')) 'v0.3.0'
+    Chk "no mark (repo-a): release argument is the review recommendation -- regression" (ReleaseArg $A) 'v0.2.0'
     Chk "cross-summary 7 buckets 1:1" (Summarize $P) 'release=2 review=1 impl=1 milestone=1 fix=1 dbgopen=1 dbgrel=1'
 
     $EMPTY = Join-Path $sbx 'empty'; New-Item -ItemType Directory -Force -Path (Join-Path $EMPTY 'just-a-folder') | Out-Null

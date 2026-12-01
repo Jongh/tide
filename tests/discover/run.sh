@@ -5654,8 +5654,14 @@ rt_lost_ctl() { rt_lost_ctl_on "$(rt_lost_base "${1:-}")"; }   # [회고 경로]
 # 그때 추출 positive-control이 붉으면 허용된 편집을 막는다. 「대상 없음」은 **섹션 수로만** 정한다 — 섹션이 둘 이상인데 추출이 0이면 여전히 붉다
 # (추출 결과로 정하면 추출이 깨졌을 때 조용히 통과한다).
 rt_sec_count() { LC_ALL=C awk 'substr($0, 1, 3) == "## " { n++ } END { print n + 0 }' "${1:-$RETRO}"; }   # [retro 경로] → `## ` 회고 섹션 수
-rt_prev_verdict() { # [retro 경로] → 섹션이 둘 미만이면 ok(대상 없음) · 둘 이상이면 직전 섹션 열린 키 추출이 비지 않을 때만 ok
-    if [ "$(rt_sec_count "${1:-}")" -lt 2 ]; then echo ok; elif [ "$(rt_prev_open "${1:-}" | grep -c .)" -gt 0 ]; then echo ok; else echo no; fi
+# (M103 · `rf-132`) **행은 있는데 열린 행이 0인 직전 섹션은 정상 상태다** — 열린 행을 모두 닫은 섹션 위에 회고를 쌓으면(2026-12-01 v2.65.0 회고가 v2.64.0
+# 수동 회고 위에 섰다) 거기서 뽑을 것이 없다. 그때는 합성 미반영 행 사본(`rt_open_fixture` — `rf-128`이 통제에 쓴 것)에서 추출을 다시 묻는다. 직전 섹션에
+# 키 꼴 행이 하나도 없으면 여전히 붉다 — 표를 찾지 못한 것과 열린 행이 없는 것은 다르다(통제 O127의 notable 사본). 상태 읽기가 깨지면 합성 행도 못 읽어 붉다. 통제 O130.
+rt_prev_verdict() { # [retro 경로] → 섹션이 둘 미만이면 ok(대상 없음) · 둘 이상이면 직전 섹션 열린 키 추출이 비지 않을 때 ok · 행은 있고 열린 행이 0이면 합성 사본의 추출로 가린다
+    _rtpv=${1:-$RETRO}
+    if [ "$(rt_sec_count "$_rtpv")" -lt 2 ]; then echo ok; elif [ "$(rt_prev_open "$_rtpv" | grep -c .)" -gt 0 ]; then echo ok
+    elif [ "$(rt_prev_rows "$_rtpv" | grep -c .)" -eq 0 ]; then echo no
+    elif [ "$(rt_prev_open "$(rt_open_fixture "$_rtpv")" | grep -c .)" -gt 0 ]; then echo ok; else echo no; fi
 }
 rt_sec_fixture() { # <one|noopen|prev|nodone> [원본 회고] → 회고 사본(one: 최상단 섹션만 남김 · noopen: 최상단 섹션 뒤에 최상단 표의 행을 모두 반영으로 바꾼 직전 섹션 하나 · prev: 그 행을 상태 그대로 옮긴 직전 섹션 하나 · nodone: prev에서 반영 행을 뺀 직전 섹션 하나)
     _rtsf="$SBX/retro-sec-$1.md"
@@ -5665,13 +5671,16 @@ rt_sec_fixture() { # <one|noopen|prev|nodone> [원본 회고] → 회고 사본(
         index($0, "<!-- " mk ":start -->") > 0 { inb = 1; next }
         index($0, "<!-- " mk ":end -->") > 0 { inb = 0; next }
         inb && substr($0, 1, 1) == "|" { n = split($0, f, "|"); split(f[2], a, q); if (n >= 5 && a[2] ~ /^rf-[0-9]+$/) { if (m == "prev") { r[++nr] = $0; next } if (m == "nodone") { v = f[4]; gsub(/[* ]/, "", v); if (v != dn) r[++nr] = $0; next } f[4] = " **" dn "** "; o = f[1]; for (i = 2; i <= n; i++) o = o "|" f[i]; r[++nr] = o } }
-        END { if (m == "noopen" || m == "prev" || m == "nodone") { print "## zz-prev"; print ""; for (i = 1; i <= nr; i++) print r[i] } }' "${2:-$RETRO}" > "$_rtsf"
+        END { if (m == "noopen" || m == "prev" || m == "nodone") { print "## zz-prev"; print ""; for (i = 1; i <= nr; i++) print r[i] } if (m == "notable") { print "## zz-prev"; print "" } }' "${2:-$RETRO}" > "$_rtsf"
     printf '%s' "$_rtsf"
 }
 chk "O124: 직전 섹션 열린 행 추출 positive-control(>0 · 섹션이 하나뿐이면 대상 없음)" "$(rt_prev_verdict)" "ok"
 chk "O125: 본 검사 - 직전 섹션의 열린 행이 최상단 표에서 사라지지 않았다" "$(rt_open_lost)" "0"
 chk "O126: 소실 통제 - 열린 행을 지운 사본 1 · 그 행을 처분으로 옮긴 사본 0 · 직전에 반영이던 행을 지운 사본 0" "$(rt_lost_ctl)" "1|0|0"
-chk "O127: 섹션 수 통제 - 섹션 하나뿐인 사본은 O124 대상 없음 · O125 소실 0 · O126 통제 성립 · 직전 표의 열린 키가 0인 두 섹션 사본은 O124가 붉다" "$(rt_prev_verdict "$(rt_sec_fixture one)")|$(rt_open_lost "$(rt_sec_fixture one)")|$(rt_lost_ctl "$(rt_sec_fixture one)")|$(rt_prev_verdict "$(rt_sec_fixture noopen)")|$(rt_sec_count "$(rt_sec_fixture noopen)")" "ok|0|1|0|0|no|2"
+chk "O127: 섹션 수 통제 - 섹션 하나뿐인 사본은 O124 대상 없음 · O125 소실 0 · O126 통제 성립 · 직전 섹션에 키 꼴 행이 없는 두 섹션 사본은 O124가 붉다" "$(rt_prev_verdict "$(rt_sec_fixture one)")|$(rt_open_lost "$(rt_sec_fixture one)")|$(rt_lost_ctl "$(rt_sec_fixture one)")|$(rt_prev_verdict "$(rt_sec_fixture notable)")|$(rt_sec_count "$(rt_sec_fixture notable)")" "ok|0|1|0|0|no|2"
+# (M103 · `rf-132`) O130 — 직전 표에 행은 있고 열린 행이 없는 두 섹션 사본(noopen)에서 실물 추출은 비고, O124는 합성 미반영 행 사본으로 ok다. 그 갈래가 없으면 셋째 칸이 no다.
+_rtno=$(rt_sec_fixture noopen)
+chk "O130: 열린 행 0 직전 섹션 통제 - 직전 표에 행은 있고 열린 행이 없는 두 섹션 사본에서 실물 추출이 비고 O124는 합성 미반영 행 사본으로 ok다" "$(rt_prev_open "$_rtno" | grep -c .)|$(if [ "$(rt_prev_rows "$_rtno" | grep -c .)" -gt 0 ]; then echo rows; else echo none; fi)|$(rt_prev_verdict "$_rtno")" "0|rows|ok"
 # (M96 리뷰 권장) 넷째 칸 — 직전 섹션의 첫 `반영` 키(최상단 표에 있는지 따지지 않는다)의 최상단 행을 지운 사본에서 `rt_done_key`가 고른 키가
 # 최상단 표에 있다(intop). 「최상단 표에도 있는 키」 조건이 빠지면 지운 그 키를 골라 셋째 칸이 지울 행 없이 0을 내므로 gone으로 붉다. 키가 없으면 nokey.
 _rtgb=$(rt_lost_base); _rtgk=$(rt_prev_rows "$_rtgb" | LC_ALL=C awk -v d="$RFIRST" '$2 == d { print $1; exit }')

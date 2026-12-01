@@ -7015,9 +7015,17 @@ try {
         if ($path -eq '') { $path = $RETRO }
         return @([System.IO.File]::ReadAllLines($path) | Where-Object { $_.StartsWith('## ', [System.StringComparison]::Ordinal) }).Count
     }
+    # (M103 rf-132) A PREVIOUS SECTION WITH ROWS BUT NO OPEN ROW IS A NORMAL STATE -- a retro stacked on a section whose open rows were all
+    # closed (2026-12-01, the v2.65.0 retro on the v2.64.0 manual one) has nothing to extract there. Then the extraction is asked again on
+    # the synthetic open-row copy (RtOpenFixture adds rf-00 to the previous table and the top table, as rf-128 did for the controls). A
+    # previous section without any keyed row stays red -- not finding the table differs from finding no open row (control O127, the
+    # notable copy), and a broken status read misreads the synthetic row too, so it stays red as well. Control O130.
     function RtPrevVerdict([string]$path = '') {
+        if ($path -eq '') { $path = $RETRO }
         if ((RtSecCount $path) -lt 2) { return 'ok' }
         if (@(RtPrevOpen $path).Count -gt 0) { return 'ok' }
+        if (@(RtPrevRows $path).Count -eq 0) { return 'no' }
+        if (@(RtPrevOpen (RtOpenFixture $path)).Count -gt 0) { return 'ok' }
         return 'no'
     }
     # one: only the top section kept / noopen: after the top section, one previous section holding the top table's rows all moved to done.
@@ -7039,6 +7047,7 @@ try {
             }
         }
         if ($mode -eq 'noopen' -or $mode -eq 'prev' -or $mode -eq 'nodone') { $out.Add('## zz-prev'); $out.Add(''); foreach ($r in $rows) { $out.Add($r) } }
+        if ($mode -eq 'notable') { $out.Add('## zz-prev'); $out.Add('') }   # (M103) a previous section without any keyed row
         [System.IO.File]::WriteAllLines($fx, [string[]]@($out), (New-Object System.Text.UTF8Encoding($false)))
         return $fx
     }
@@ -7118,7 +7127,11 @@ try {
     Chk "O124: previous-section open-row extraction positive-control (>0; nothing to check when there is only one section)" (RtPrevVerdict) 'ok'
     Chk "O125: main check -- no open row of the previous section vanished from the top table" (RtOpenLost) '0'
     Chk "O126: vanish control -- an open row removed 1 / that row moved to disposed 0 / a row that was done before removed 0" (RtLostCtl) '1|0|0'
-    Chk "O127: section-count control -- a one-section copy has nothing to check for O124, vanishes 0 for O125 and still holds the O126 control; a two-section copy whose previous table has no open key reddens O124" ((RtPrevVerdict (RtSecFixture 'one')) + '|' + (RtOpenLost (RtSecFixture 'one')) + '|' + (RtLostCtl (RtSecFixture 'one')) + '|' + (RtPrevVerdict (RtSecFixture 'noopen')) + '|' + [string](RtSecCount (RtSecFixture 'noopen'))) 'ok|0|1|0|0|no|2'
+    Chk "O127: section-count control -- a one-section copy has nothing to check for O124, vanishes 0 for O125 and still holds the O126 control; a two-section copy whose previous section has no keyed row reddens O124" ((RtPrevVerdict (RtSecFixture 'one')) + '|' + (RtOpenLost (RtSecFixture 'one')) + '|' + (RtLostCtl (RtSecFixture 'one')) + '|' + (RtPrevVerdict (RtSecFixture 'notable')) + '|' + [string](RtSecCount (RtSecFixture 'notable'))) 'ok|0|1|0|0|no|2'
+    # (M103 rf-132) O130 -- on a two-section copy whose previous table holds rows but none open (noopen), the real extraction is empty and
+    # O124 still reads ok through the synthetic open-row copy. Without that branch the second column stays 0 and the first reads no.
+    $rtNo = RtSecFixture 'noopen'
+    Chk "O130: zero-open previous-section control -- a two-section copy whose previous table has rows but no open row has an empty real extraction and O124 reads ok through the synthetic open-row copy" ([string]@(RtPrevOpen $rtNo).Count + '|' + $(if (@(RtPrevRows $rtNo).Count -gt 0) { 'rows' } else { 'none' }) + '|' + (RtPrevVerdict $rtNo)) '0|rows|ok'
     # (M96 review, recommended) fourth column -- on a copy where the top row of the previous section's FIRST done key (in the top table
     # or not) is removed, the key RtDoneKey picks is in the top table (intop). Without the "also in the top table" condition it picks the
     # removed key, the third column removes nothing and gives 0, so this reads gone and is red. No such key reads nokey.
