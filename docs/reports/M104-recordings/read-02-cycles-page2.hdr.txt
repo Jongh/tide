@@ -1,0 +1,22 @@
+HTTP/1.1 200 OK
+Server: nginx
+Date: Tue, 01 Dec 2026 07:33:47 GMT
+Content-Type: application/json
+Transfer-Encoding: chunked
+Connection: keep-alive
+Cache-Control: max-age=0, private, must-revalidate
+Etag: W/"9a2f6605ff5325c9fa8cbc1026ae6646"
+Link: <http://gitlab.example:7000/api/v4/projects/placeholder1%2Fproject/issues?id=placeholder1%2Fproject&labels%5B%5D=tide%3Acycle&order_by=created_at&page=1&per_page=2&sort=desc&state=all&with_labels_details=false>; rel="prev", <http://gitlab.example:7000/api/v4/projects/placeholder1%2Fproject/issues?id=placeholder1%2Fproject&labels%5B%5D=tide%3Acycle&order_by=created_at&page=1&per_page=2&sort=desc&state=all&with_labels_details=false>; rel="first", <http://gitlab.example:7000/api/v4/projects/placeholder1%2Fproject/issues?id=placeholder1%2Fproject&labels%5B%5D=tide%3Acycle&order_by=created_at&page=2&per_page=2&sort=desc&state=all&with_labels_details=false>; rel="last"
+Vary: Origin
+X-Content-Type-Options: nosniff
+X-Frame-Options: SAMEORIGIN
+X-Next-Page: 
+X-Page: 2
+X-Per-Page: 2
+X-Prev-Page: 1
+X-Request-Id: 01M8R8C951SJKPZZFA0ZQ0ZXSQ
+X-Runtime: 0.241701
+X-Total: 3
+X-Total-Pages: 2
+X-Accel-Buffering: no
+
