@@ -1191,7 +1191,7 @@ iw_fixture() { # <dropverdict|dupverdict|noeq|badverdict|badvalue|wrongrange|unu
 # 어댑터마다 대응이 하나다(서로 다른 이름으로 센다 — 똑같은 토큰의 중복은 등록표 dup 행의 몫이다) · 대응이 하나인 어댑터의 읽기 표(어댑터 표지) 행마다 그 이름이 글자 그대로 든다(표는 값이 아니라 변수를 가리킨다 — 첫 칸이 `rd-`로 시작하는 행만 묻는다. 머리 · 구분 행에는 이름이 없다).
 # `tv_bad`는 조각과 `tracker-record-dirs:`의 디렉터리마다 한 단계 아래 파일 전부에서 GitLab 개인 접근 토큰 꼴(`glpat-`과 [A-Za-z0-9_-] 스무 자 이상)을 든 줄을 센다.
 TKE_KEY='tracker-token-env:'
-TV_RX='glpat-[A-Za-z0-9_-]{20,}'
+TV_RX='(glpat-[A-Za-z0-9_-]{20,}|GR1348941[A-Za-z0-9_-]{20,})'
 te_bad() { # [조각] → 위 어긋남의 수
     _tef=${1:-$CONV_TRK}; _teb=0
     dn_names "$ADP_KEY" "$_tef" | LC_ALL=C sort -u > "$SBX/te-a.txt"
@@ -1242,11 +1242,40 @@ tv_bad() { # [조각] [더할 디렉터리] → 토큰 꼴을 든 줄의 수(조
 }
 tv_fixture() { # <frag|rec> → frag: 합성 토큰 꼴 한 줄을 더한 조각 사본 · rec: 그 꼴을 든 기록 파일 하나뿐인 새 디렉터리(tv_bad의 더할 디렉터리로 넘긴다)
     _tvs="glpat-$(printf '%020d' 0 | tr 0 x)"   # 조립한다 — 저장소에 토큰 꼴의 글자를 두지 않는다
-    if [ "$1" = frag ]; then
-        { cat "$CONV_TRK"; printf 'token %s\n' "$_tvs"; } > "$SBX/conv-tv-frag.md"; printf '%s' "$SBX/conv-tv-frag.md"
-    else
-        mkdir -p "$SBX/rec-tv"; printf '{"token":"%s"}\n' "$_tvs" > "$SBX/rec-tv/tv-01.json"; printf '%s' "$SBX/rec-tv"
-    fi
+    case $1 in fragr|recr) _tvs="GR1348941$(printf '%020d' 0 | tr 0 x)" ;; esac   # 러너 등록 토큰 꼴(M105) — 같은 조립
+    case $1 in
+        frag|fragr) { cat "$CONV_TRK"; printf 'token %s\n' "$_tvs"; } > "$SBX/conv-tv-$1.md"; printf '%s' "$SBX/conv-tv-$1.md" ;;
+        *) rm -rf "$SBX/rec-tv-$1"; mkdir -p "$SBX/rec-tv-$1"; printf '{"token":"%s"}\n' "$_tvs" > "$SBX/rec-tv-$1/tv-01.json"; printf '%s' "$SBX/rec-tv-$1" ;;
+    esac
+}
+# (M105 · E5 사이클 배분 넷째의 뒤쪽 — GitLab 쓰기) `tw_bad`는 대응이 있는 어댑터의 쓰기 표(쓰기 표지)에서 첫 칸이 `wr-`로 시작하고 `curl`이 든 행마다
+# 그 어댑터의 첫 대응 이름이 글자 그대로 드는지 묻는다 — 쓰기 표에는 API를 부르지 않는 행(닫힘 줄)이 있어 행마다가 아니라 `curl`이 든 행만 묻는다.
+tw_bad() { # [조각] → 이름이 빠진 행의 수
+    _twf=${1:-$CONV_TRK}; _twb=0; _tws=' '
+    for _twt in $(dn_names "$TKE_KEY" "$_twf"); do
+        case $_twt in ?*=?*) ;; *) continue ;; esac
+        _twa=${_twt%%=*}; _twn=${_twt#*=}
+        case $_tws in *" $_twa "*) continue ;; esac
+        _tws="$_tws$_twa "
+        _twb=$((_twb + $(tb_lines "$WR_MARK$_twa -->" "$_twf" | LC_ALL=C awk -v n="$_twn" '{ t = $0; sub(/^[ \t]+/, "", t); t = substr(t, 2); j = index(t, "|"); c = substr(t, 1, j - 1); gsub(/[ \t`]/, "", c); if (substr(c, 1, 3) == "wr-" && index($0, "curl") > 0 && index($0, n) == 0) print }' | grep -c .)))
+    done
+    echo "$_twb"
+}
+tw_fixture() { # <dropname|addcurl> → 조각 사본. dropname(대응이 있는 첫 어댑터의 쓰기 표에서 이름을 든 첫 행의 이름을 지운다) · addcurl(그 표에서 `curl`이 없는 첫 wr- 행에 `curl` 한 낱말을 더한다)
+    _twq="$SBX/conv-tw-$1.md"
+    _twp=$(dn_names "$TKE_KEY" "$CONV_TRK" | sed -n 1p); _twa=${_twp%%=*}; _twn=${_twp#*=}
+    LC_ALL=C awk -v mode="$1" -v n1="$_twn" -v mk="$WR_MARK$_twa -->" '{
+        sub(/\r$/, ""); t = $0; sub(/^[ \t]+/, "", t); u = t; sub(/[ \t]+$/, "", u)
+        isrow = (substr(t, 1, 1) == "|" && index(substr(t, 2), "|") > 0)
+        if (u == mk) { st = 1; print; next }
+        if (st == 1 && !isrow && (t != "" || seen)) st = 0
+        if (st == 1 && isrow && !done) {
+            seen = 1; c = substr(t, 2); j = index(c, "|"); c = substr(c, 1, j - 1); gsub(/[ \t`]/, "", c)
+            if (mode == "dropname" && n1 != "" && index($0, n1) > 0) { while ((i = index($0, n1)) > 0) $0 = substr($0, 1, i - 1) "ZZ" substr($0, i + length(n1)); done = 1 }
+            else if (mode == "addcurl" && substr(c, 1, 3) == "wr-" && index($0, "curl") == 0) { $0 = $0 " curl"; done = 1 }
+        } else if (st == 1 && isrow) seen = 1
+        print }' "$CONV_TRK" > "$_twq"
+    printf '%s' "$_twq"
 }
 wt_fixture() { # <모드> → 조각 사본(실제 파일을 건드리지 않는다). 모드 — wdrop(둘째 쓰기 표의 첫 wr- 행을 지운다) · wmove(첫 쓰기 표의 첫 wr- 행을 둘째 표로 옮긴다) ·
     # in-{tight|indent|bare}(둘째 쓰기 표의 첫 wr- 행 뒤에 선언 밖 이름의 행을 그 꼴로 더한다) · wout(조각 끝, 표 밖에 wr- 행 하나를 더한다) ·
@@ -2546,7 +2575,11 @@ _teb175=$(te_bad)
 chk "F176: 통제 - 갈래마다 한 가지를 바꾼 조각 사본(등호 없는 토큰 · 선언 밖 어댑터의 대응 · 대문자가 아닌 이름 · 같은 어댑터의 둘째 대응 · 읽기 표 한 행에서 지운 이름)에서 어긋남이 하나씩 는다" "$(( $(te_bad "$(te_fixture noeq)") - _teb175 ))|$(( $(te_bad "$(te_fixture badadapter)") - _teb175 ))|$(( $(te_bad "$(te_fixture badname)") - _teb175 ))|$(( $(te_bad "$(te_fixture dupadapter)") - _teb175 ))|$(( $(te_bad "$(te_fixture dropname)") - _teb175 ))" "1|1|1|1|1"
 chk "F177: 본 검사 - 트래커 조각과 tracker-record-dirs의 기록 파일 어느 줄에도 GitLab 개인 접근 토큰 꼴이 없다" "$(tv_bad)" "0"
 _tvb177=$(tv_bad)
-chk "F178: 통제 - 합성 토큰 꼴 한 줄을 더한 조각 사본 · 그 꼴의 파일 하나를 든 기록 디렉터리에서 줄이 하나씩 는다" "$(( $(tv_bad "$(tv_fixture frag)") - _tvb177 ))|$(( $(tv_bad "" "$(tv_fixture rec)") - _tvb177 ))" "1|1"
+chk "F178: 통제 - 합성 토큰 꼴(개인 접근 토큰 · 러너 등록 토큰) 한 줄을 더한 조각 사본 · 그 꼴의 파일 하나를 든 기록 디렉터리에서 줄이 하나씩 는다" "$(( $(tv_bad "$(tv_fixture frag)") - _tvb177 ))|$(( $(tv_bad "" "$(tv_fixture rec)") - _tvb177 ))|$(( $(tv_bad "$(tv_fixture fragr)") - _tvb177 ))|$(( $(tv_bad "" "$(tv_fixture recr)") - _tvb177 ))" "1|1|1|1"
+# (F179~F180 · M105) **쓰기 표의 토큰 이름** — 대응이 있는 어댑터의 쓰기 표에서 `curl`이 든 wr- 행마다 그 이름이 든다(`tw_bad`). 통제는 차이를 묻는다(`control-reads-delta`).
+chk "F179: 본 검사 - 토큰 대응이 있는 어댑터의 쓰기 표에서 curl이 든 wr- 행마다 그 환경변수 이름이 든다" "$(tw_bad)" "0"
+_twb179=$(tw_bad)
+chk "F180: 통제 - 그 쓰기 표의 한 행에서 이름을 지운 조각 사본 · curl이 없던 wr- 행에 curl을 더한 사본에서 어긋남이 하나씩 는다" "$(( $(tw_bad "$(tw_fixture dropname)") - _twb179 ))|$(( $(tw_bad "$(tw_fixture addcurl)") - _twb179 ))" "1|1"
 fi
 # === Part G — 상호참조 무결성(M34 · M35에서 규약 문서 **집합**으로 일반화) ====
 # (M34) Part F가 문서의 **자기서술**을 집행한다면, Part G는 문서 **사이를 잇는 참조**를 집행한다 —

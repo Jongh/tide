@@ -1198,7 +1198,7 @@ function GitInit($d) { New-Item -ItemType Directory -Force -Path $d | Out-Null; 
     # variable instead of a value. Only rows whose first cell starts with `rd-` are asked (header and separator rows hold no name). TvBad counts lines that hold a GitLab personal access token shape (`glpat-` and 20 or
     # more of [A-Za-z0-9_-]) in the fragment and in every file one level under each `tracker-record-dirs:` directory.
     $TKE_KEY = 'tracker-token-env:'
-    $TV_RX = 'glpat-[A-Za-z0-9_-]{20,}'
+    $TV_RX = '(glpat-[A-Za-z0-9_-]{20,}|GR1348941[A-Za-z0-9_-]{20,})'
     function TeBad([string]$f = '') {
         $ad = OrdSet @(DnNames $ADP_KEY (RdTrk $f))
         $pairs = @(DnNames $TKE_KEY (RdTrk $f))
@@ -1274,17 +1274,69 @@ function GitInit($d) { New-Item -ItemType Directory -Force -Path $d | Out-Null; 
     function TvFixture([string]$mode) {
         # <frag|rec> -> frag: a fragment copy with one line holding a synthetic token shape; rec: a new directory with one record
         # file holding it (passed to TvBad as the extra directory).
+        # fragr / recr (M105): the same with a GitLab runner registration token shape, assembled the same way.
         $syn = 'glpat-' + ('x' * 20)
-        if ($mode -ceq 'frag') {
-            $fx = Join-Path $sbx 'conv-tv-frag.md'
+        if ($mode -ceq 'fragr' -or $mode -ceq 'recr') { $syn = 'GR1348941' + ('x' * 20) }
+        if ($mode -ceq 'frag' -or $mode -ceq 'fragr') {
+            $fx = Join-Path $sbx ('conv-tv-' + $mode + '.md')
             $ls = @([System.IO.File]::ReadAllLines($CONV_TRK)) + @('token ' + $syn)
             [System.IO.File]::WriteAllLines($fx, [string[]]$ls, (New-Object System.Text.UTF8Encoding($false)))
             return $fx
         }
-        $dx = Join-Path $sbx 'rec-tv'
+        $dx = Join-Path $sbx ('rec-tv-' + $mode)
+        if (Test-Path -LiteralPath $dx) { Remove-Item -LiteralPath $dx -Recurse -Force }
         [void](New-Item -ItemType Directory -Force -Path $dx)
         [System.IO.File]::WriteAllLines((Join-Path $dx 'tv-01.json'), [string[]]@('{"token":"' + $syn + '"}'), (New-Object System.Text.UTF8Encoding($false)))
         return $dx
+    }
+    # --- TOKEN NAME IN WRITE TABLES (M105 / E5 cycle allocation 4, back half -- GitLab writes) ---------------------------
+    # TwBad: in the write table (write marker) of every adapter with a token-env pair, every row whose first cell starts with
+    # `wr-` and that holds `curl` names the adapter's first NAME literally. Rows without `curl` are not asked -- a write table
+    # has rows that call no API (the closing line).
+    function TwBad([string]$f = '') {
+        $bad = 0
+        $seen = @{}
+        foreach ($t in @(DnNames $TKE_KEY (RdTrk $f))) {
+            $i = $t.IndexOf('=', [System.StringComparison]::Ordinal)
+            if ($i -lt 1 -or $i -eq ($t.Length - 1)) { continue }
+            $a = $t.Substring(0, $i); $n = $t.Substring($i + 1)
+            if ($seen.ContainsKey($a)) { continue }
+            $seen[$a] = $true
+            foreach ($l in @(TbLines ($WR_MARK + $a + ' -->') $f)) {
+                if ((TbFirstCell $l).StartsWith('wr-', [System.StringComparison]::Ordinal) -and $l.IndexOf('curl', [System.StringComparison]::Ordinal) -ge 0 -and $l.IndexOf($n, [System.StringComparison]::Ordinal) -lt 0) { $bad++ }
+            }
+        }
+        return [string]$bad
+    }
+    function TwFixture([string]$mode) {
+        # <dropname|addcurl> -> a fragment copy. dropname (NAME removed from the first row of the first paired adapter's write
+        # table that holds it) / addcurl (the word curl appended to the first wr- row of that table without curl).
+        $ws = [char[]]@([char]0x20, [char]0x09)
+        $fx = Join-Path $sbx ('conv-tw-' + $mode + '.md')
+        $p1 = [string](@(DnNames $TKE_KEY $CONV_TRK) | Select-Object -First 1)
+        $i1 = $p1.IndexOf('=', [System.StringComparison]::Ordinal)
+        $a1 = if ($i1 -gt 0) { $p1.Substring(0, $i1) } else { '' }
+        $n1 = if ($i1 -gt 0) { $p1.Substring($i1 + 1) } else { '' }
+        $mk = $WR_MARK + $a1 + ' -->'
+        $out = New-Object System.Collections.Generic.List[string]
+        $st = 0; $seen = $false; $done = $false
+        foreach ($l0 in [System.IO.File]::ReadAllLines($CONV_TRK)) {
+            $l = $l0
+            $t = $l.TrimStart($ws)
+            $isRow = TbIsRow $l
+            if ($t.TrimEnd($ws) -ceq $mk) { $st = 1; [void]$out.Add($l); continue }
+            if ($st -eq 1 -and -not $isRow -and ($t -ne '' -or $seen)) { $st = 0 }
+            if ($st -eq 1 -and $isRow) {
+                $seen = $true
+                if (-not $done) {
+                    if ($mode -ceq 'dropname' -and $n1 -ne '' -and $l.IndexOf($n1, [System.StringComparison]::Ordinal) -ge 0) { $l = $l.Replace($n1, 'ZZ'); $done = $true }
+                    elseif ($mode -ceq 'addcurl' -and (TbFirstCell $l).StartsWith('wr-', [System.StringComparison]::Ordinal) -and $l.IndexOf('curl', [System.StringComparison]::Ordinal) -lt 0) { $l = $l + ' curl'; $done = $true }
+                }
+            }
+            [void]$out.Add($l)
+        }
+        [System.IO.File]::WriteAllLines($fx, [string[]]$out, (New-Object System.Text.UTF8Encoding($false)))
+        return $fx
     }
     function WtFixture([string]$mode) {
         # <mode> -> a fragment copy (the real file is not touched). Modes -- wdrop (drop the first wr- row of the second write
@@ -3488,7 +3540,11 @@ try {
     Chk "F176: control - a fragment copy with one change per branch (a token without an equals sign / a pair of an undeclared adapter / a NAME not upper case / a second pair of the same adapter / NAME removed from one read-table row) adds one mismatch each" ([string]([int](TeBad (TeFixture 'noeq')) - $teB175) + '|' + [string]([int](TeBad (TeFixture 'badadapter')) - $teB175) + '|' + [string]([int](TeBad (TeFixture 'badname')) - $teB175) + '|' + [string]([int](TeBad (TeFixture 'dupadapter')) - $teB175) + '|' + [string]([int](TeBad (TeFixture 'dropname')) - $teB175)) '1|1|1|1|1'
     Chk "F177: main check - no line of the tracker fragment or of a record file in tracker-record-dirs holds a GitLab personal access token shape" (TvBad) '0'
     $tvB177 = [int](TvBad)
-    Chk "F178: control - a fragment copy with one synthetic token line / a record directory with one synthetic token file adds one line each" ([string]([int](TvBad (TvFixture 'frag')) - $tvB177) + '|' + [string]([int](TvBad '' (TvFixture 'rec')) - $tvB177)) '1|1'
+    Chk "F178: control - a fragment copy with one synthetic token line / a record directory with one synthetic token file adds one line each, for the personal access token shape and the runner registration token shape" ([string]([int](TvBad (TvFixture 'frag')) - $tvB177) + '|' + [string]([int](TvBad '' (TvFixture 'rec')) - $tvB177) + '|' + [string]([int](TvBad (TvFixture 'fragr')) - $tvB177) + '|' + [string]([int](TvBad '' (TvFixture 'recr')) - $tvB177)) '1|1|1|1'
+    # (F179~F180 / M105) token name in write tables -- every wr- row holding curl in a paired adapter's write table names NAME (control-reads-delta).
+    Chk "F179: main check - in the write table of an adapter with a token-env pair every wr- row holding curl names that NAME" (TwBad) '0'
+    $twB179 = [int](TwBad)
+    Chk "F180: control - a fragment copy with NAME removed from one row of that write table / with curl added to a wr- row without it adds one mismatch each" ([string]([int](TwBad (TwFixture 'dropname')) - $twB179) + '|' + [string]([int](TwBad (TwFixture 'addcurl')) - $twB179)) '1|1'
     }
     # === Part G -- cross-reference integrity (M34; generalized to a FILE SET in M35) =====
     # (M34) Part F enforces what a document says ABOUT ITSELF; Part G enforces the REFERENCES BETWEEN
