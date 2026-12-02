@@ -1,0 +1,4 @@
+  http://gitlab.example:7000/placeholder1/project.git -> base=http://gitlab.example:7000 path=placeholder1/project enc=placeholder1%2Fproject
+  https://gitlab.example.com/group/sub/proj -> base=https://gitlab.example.com path=group/sub/proj enc=group%2Fsub%2Fproj
+  ssh://git@gitlab.example:2222/placeholder1/project.git -> base=(none: SSH) path=placeholder1/project enc=placeholder1%2Fproject
+  git@gitlab.example:placeholder1/project.git -> base=(none: SSH) path=placeholder1/project enc=placeholder1%2Fproject

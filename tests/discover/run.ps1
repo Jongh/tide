@@ -1190,6 +1190,102 @@ function GitInit($d) { New-Item -ItemType Directory -Force -Path $d | Out-Null; 
         [System.IO.File]::WriteAllLines($fx, [string[]]$out, (New-Object System.Text.UTF8Encoding($false)))
         return $fx
     }
+    # --- TOKEN ENV (M104 / E5 cycle allocation 4 -- GitLab detection and read) ------------------------------------------
+    # `tracker-token-env:` names, per adapter, the environment variable a token is read from (`{adapter}={NAME}`). Asked
+    # (TeBad): every token has `=` with both sides non-empty; the adapter is a name of `tracker-adapters:`; NAME is upper
+    # case ASCII letters, digits and underscores starting with a letter; an adapter has at most one pair (counted by distinct NAME, so an identical duplicate token is the registry dup row's alone; the rows are asked with the first NAME either way, so a second NAME does not hide a row already missing it); and for an adapter
+    # with exactly one pair every row of its read table (adapter marker) holds NAME literally -- the table names the
+    # variable instead of a value. Only rows whose first cell starts with `rd-` are asked (header and separator rows hold no name). TvBad counts lines that hold a GitLab personal access token shape (`glpat-` and 20 or
+    # more of [A-Za-z0-9_-]) in the fragment and in every file one level under each `tracker-record-dirs:` directory.
+    $TKE_KEY = 'tracker-token-env:'
+    $TV_RX = 'glpat-[A-Za-z0-9_-]{20,}'
+    function TeBad([string]$f = '') {
+        $ad = OrdSet @(DnNames $ADP_KEY (RdTrk $f))
+        $pairs = @(DnNames $TKE_KEY (RdTrk $f))
+        $bad = 0
+        $per = @{}
+        foreach ($t in $pairs) {
+            $i = $t.IndexOf('=', [System.StringComparison]::Ordinal)
+            if ($i -lt 1 -or $i -eq ($t.Length - 1)) { $bad++; continue }
+            $a = $t.Substring(0, $i); $n = $t.Substring($i + 1)
+            if (-not $ad.Contains($a)) { $bad++; continue }
+            if (-not ($n -cmatch '^[A-Z][A-Z0-9_]*$')) { $bad++; continue }
+            if ($per.ContainsKey($a)) { if (-not (@($per[$a]) -ccontains $n)) { $per[$a] = @($per[$a]) + @($n) } } else { $per[$a] = @($n) }
+        }
+        foreach ($a in @($per.Keys)) {
+            if (@($per[$a]).Count -ne 1) { $bad++ }
+            $n = [string]@($per[$a])[0]
+            foreach ($l in @(TbLines ($ADP_MARK + $a + ' -->') $f)) { if ((TbFirstCell $l).StartsWith('rd-', [System.StringComparison]::Ordinal) -and $l.IndexOf($n, [System.StringComparison]::Ordinal) -lt 0) { $bad++ } }
+        }
+        return [string]$bad
+    }
+    function TeFixture([string]$mode) {
+        # <noeq|badadapter|badname|dupadapter|dropname> -> a fragment copy. noeq (a token without `=`) / badadapter (a pair of an
+        # undeclared adapter) / badname (a pair of the first declared adapter with no pair, NAME not upper case) / dupadapter (a
+        # second pair of the first paired adapter) / dropname (NAME removed from the first row of that adapter's read table that
+        # holds it). Values are read from the declarations.
+        $bt = [string][char]0x60
+        $ws = [char[]]@([char]0x20, [char]0x09)
+        $fx = Join-Path $sbx ('conv-te-' + $mode + '.md')
+        $p1 = [string](@(DnNames $TKE_KEY $CONV_TRK) | Select-Object -First 1)
+        $i1 = $p1.IndexOf('=', [System.StringComparison]::Ordinal)
+        $a1 = if ($i1 -gt 0) { $p1.Substring(0, $i1) } else { '' }
+        $n1 = if ($i1 -gt 0) { $p1.Substring($i1 + 1) } else { '' }
+        $free = ''
+        foreach ($a in @(DnNames $ADP_KEY $CONV_TRK)) { if ($a -cne $a1) { $free = $a; break } }
+        $kt = '- ' + $bt + $TKE_KEY + $bt
+        $mk = $ADP_MARK + $a1 + ' -->'
+        $out = New-Object System.Collections.Generic.List[string]
+        $st = 0; $done = $false
+        foreach ($l0 in [System.IO.File]::ReadAllLines($CONV_TRK)) {
+            $l = $l0
+            $t = $l.TrimStart($ws)
+            if ($t.StartsWith($kt, [System.StringComparison]::Ordinal)) {
+                if ($mode -ceq 'noeq') { $l = $l + ' zz-noeq' }
+                if ($mode -ceq 'badadapter') { $l = $l + ' zz-none=ZZ_TOKEN' }
+                if ($mode -ceq 'badname' -and $free -ne '') { $l = $l + ' ' + $free + '=bad-name' }
+                if ($mode -ceq 'dupadapter') { $l = $l + ' ' + $a1 + '=ZZ_OTHER' }
+            }
+            if ($mode -ceq 'dropname' -and -not $done) {
+                if ($t.TrimEnd($ws) -ceq $mk) { $st = 1 }
+                elseif ($st -eq 1 -and (TbIsRow $l) -and $n1 -ne '' -and $l.IndexOf($n1, [System.StringComparison]::Ordinal) -ge 0) { $l = $l.Replace($n1, 'ZZ'); $done = $true }
+            }
+            [void]$out.Add($l)
+        }
+        [System.IO.File]::WriteAllLines($fx, [string[]]$out, (New-Object System.Text.UTF8Encoding($false)))
+        return $fx
+    }
+    function TvBad([string]$f = '', [string]$extraDir = '') {
+        $files = New-Object System.Collections.Generic.List[string]
+        [void]$files.Add((RdTrk $f))
+        foreach ($d in @(DnNames $RCD_KEY $CONV_TRK)) {
+            if ($d -eq '') { continue }
+            $p = Join-Path $ROOT $d
+            if (Test-Path -LiteralPath $p -PathType Container) { foreach ($x in @(Get-ChildItem -LiteralPath $p -File)) { [void]$files.Add($x.FullName) } }
+        }
+        if ($extraDir -ne '' -and (Test-Path -LiteralPath $extraDir -PathType Container)) { foreach ($x in @(Get-ChildItem -LiteralPath $extraDir -File)) { [void]$files.Add($x.FullName) } }
+        $c = 0
+        foreach ($p in $files) {
+            if (-not (Test-Path -LiteralPath $p)) { continue }
+            foreach ($l in [System.IO.File]::ReadAllLines($p)) { if ($l -cmatch $TV_RX) { $c++ } }
+        }
+        return [string]$c
+    }
+    function TvFixture([string]$mode) {
+        # <frag|rec> -> frag: a fragment copy with one line holding a synthetic token shape; rec: a new directory with one record
+        # file holding it (passed to TvBad as the extra directory).
+        $syn = 'glpat-' + ('x' * 20)
+        if ($mode -ceq 'frag') {
+            $fx = Join-Path $sbx 'conv-tv-frag.md'
+            $ls = @([System.IO.File]::ReadAllLines($CONV_TRK)) + @('token ' + $syn)
+            [System.IO.File]::WriteAllLines($fx, [string[]]$ls, (New-Object System.Text.UTF8Encoding($false)))
+            return $fx
+        }
+        $dx = Join-Path $sbx 'rec-tv'
+        [void](New-Item -ItemType Directory -Force -Path $dx)
+        [System.IO.File]::WriteAllLines((Join-Path $dx 'tv-01.json'), [string[]]@('{"token":"' + $syn + '"}'), (New-Object System.Text.UTF8Encoding($false)))
+        return $dx
+    }
     function WtFixture([string]$mode) {
         # <mode> -> a fragment copy (the real file is not touched). Modes -- wdrop (drop the first wr- row of the second write
         # table) / wmove (move the first wr- row of the first write table into the second) / in-{tight|indent|bare} (add a row of
@@ -1551,6 +1647,9 @@ F|F149|dup|CONV_TRK|tracker-labels:|main check - label names are unique
 F|F165|count|CONV_TRK|tracker-intake-writes:|exactly one tracker-intake-writes declaration line
 F|F166|seps|CONV_TRK|tracker-intake-writes:|no forbidden separator in the tracker-intake-writes declaration tail
 F|F167|dup|CONV_TRK|tracker-intake-writes:|main check - intake-write pair tokens are unique
+F|F171|count|CONV_TRK|tracker-token-env:|exactly one tracker-token-env declaration line
+F|F172|seps|CONV_TRK|tracker-token-env:|no forbidden separator in the tracker-token-env declaration tail
+F|F173|dup|CONV_TRK|tracker-token-env:|main check - token-env pair tokens are unique
 I|I7|count|CONV|state-neg:|exactly one state-neg declaration line in the convention
 I|I8|count|CONV|state-past:|exactly one state-past declaration line in the convention
 I|I10|seps|CONV|state-neg:|no forbidden separator in the state-neg declaration tail
@@ -3380,6 +3479,16 @@ try {
     Chk "F169: main check - every intake verdict has exactly one pair in tracker-intake-writes, every value is none or a declared write item of range intake, and every write item of range intake is a value" (IwBad) '0'
     $iwB169 = [int](IwBad)
     Chk "F170: control - a fragment copy with one change per branch (a verdict without a pair / a verdict with two pairs / a token without an equals sign / a pair of an undeclared verdict / a value that is not a declared write item / a value whose range is not intake / an intake write item no pair names) adds one mismatch each" ([string]([int](IwBad (IwFixture 'dropverdict')) - $iwB169) + '|' + [string]([int](IwBad (IwFixture 'dupverdict')) - $iwB169) + '|' + [string]([int](IwBad (IwFixture 'noeq')) - $iwB169) + '|' + [string]([int](IwBad (IwFixture 'badverdict')) - $iwB169) + '|' + [string]([int](IwBad (IwFixture 'badvalue')) - $iwB169) + '|' + [string]([int](IwBad (IwFixture 'wrongrange')) - $iwB169) + '|' + [string]([int](IwBad (IwFixture 'unusedintake')) - $iwB169)) '1|1|1|1|1|1|1'
+    # (F171~F178 / M104) token env -- the registry rows (F171~F173) give the declaration hygiene of tracker-token-env; here are
+    # one extraction positive control, the pair check and its control, the token-value scan and its control (control-reads-delta).
+    $teA174 = ([string](@(DnNames $TKE_KEY $CONV_TRK) | Select-Object -First 1)).Split('=')[0]
+    Chk "F174: token-env extraction positive control (pair tokens / rows of the first paired adapter's read table each at least 1)" $(if ((@(DnNames $TKE_KEY $CONV_TRK).Count -ge 1) -and (@(TbLines ($ADP_MARK + $teA174 + ' -->')).Count -ge 1)) { 'ok' } else { 'no' }) 'ok'
+    Chk "F175: main check - every tracker-token-env token is {adapter}={NAME} with a declared adapter and an upper-case NAME, an adapter has one pair, and every row of that adapter's read table names NAME" (TeBad) '0'
+    $teB175 = [int](TeBad)
+    Chk "F176: control - a fragment copy with one change per branch (a token without an equals sign / a pair of an undeclared adapter / a NAME not upper case / a second pair of the same adapter / NAME removed from one read-table row) adds one mismatch each" ([string]([int](TeBad (TeFixture 'noeq')) - $teB175) + '|' + [string]([int](TeBad (TeFixture 'badadapter')) - $teB175) + '|' + [string]([int](TeBad (TeFixture 'badname')) - $teB175) + '|' + [string]([int](TeBad (TeFixture 'dupadapter')) - $teB175) + '|' + [string]([int](TeBad (TeFixture 'dropname')) - $teB175)) '1|1|1|1|1'
+    Chk "F177: main check - no line of the tracker fragment or of a record file in tracker-record-dirs holds a GitLab personal access token shape" (TvBad) '0'
+    $tvB177 = [int](TvBad)
+    Chk "F178: control - a fragment copy with one synthetic token line / a record directory with one synthetic token file adds one line each" ([string]([int](TvBad (TvFixture 'frag')) - $tvB177) + '|' + [string]([int](TvBad '' (TvFixture 'rec')) - $tvB177)) '1|1'
     }
     # === Part G -- cross-reference integrity (M34; generalized to a FILE SET in M35) =====
     # (M34) Part F enforces what a document says ABOUT ITSELF; Part G enforces the REFERENCES BETWEEN
