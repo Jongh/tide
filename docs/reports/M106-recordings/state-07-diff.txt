@@ -1,0 +1,2 @@
+session B (unauth): b-before 2026-12-03T00:48:44Z -> b-after 2026-12-03T00:57:47Z : files 21 (issues, labels, tags, notes-14..22, links-14..22), byte-different 0 []
+session C (denied): b-after 2026-12-03T00:57:47Z -> c-after 2026-12-03T01:01:26Z : files 21 (issues, labels, tags, notes-14..22, links-14..22), byte-different 0 []
