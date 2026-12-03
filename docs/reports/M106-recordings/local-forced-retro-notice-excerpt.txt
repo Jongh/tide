@@ -1,0 +1,11 @@
+# this repo (.tide/tracker = local) - release finalize + auto retro runs
+## v2.64.0 finalize (pr mode)
+2026-11-30T05:59:13 CMD /tide:release v2.64.0
+2026-11-30T06:00:05 TOOL Skill tide:retro
+2026-11-30T06:02:52 NOTICE itHub 릴리즈를 만들었습니다: https://github.com/Jongh/tide/releases/tag/v2.64.0⏎⏎트래커 연결은 「로컬 문서 모드(설정으로 고정)」로 끝났습니다.⏎⏎**마무리 단계**⏎- **CI 확인(태그 전)**:
+
+## v2.68.0 finalize (pr mode)
+2026-12-02T08:07:00 CMD /tide:release v2.68.0
+2026-12-02T08:07:12 NOTICE Tracker 판별: 로컬 문서 모드(설정으로 고정). PR #85가 머지됐으므로 `pr` 모드 마무리 갈래로 갑니다.
+2026-12-02T08:07:49 TOOL Skill tide:retro
+2026-12-02T08:11:27 NOTICE 리했고, 이어서 자동 회고도 썼습니다. 회고 문서는 아직 커밋하지 않았습니다.⏎⏎## 릴리즈 (`pr` 모드 마무리)⏎- **트래커 판별:** 로컬 문서 모드(설정으로 고정)입니다. 그래서 사이클 이슈가 닫혔는지 확인할 대상이 없었습니다.⏎- *

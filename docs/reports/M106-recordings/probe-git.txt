@@ -1,0 +1,52 @@
+$ git log --stat --format=%h b5efe12..origin/main -- docs/milestones docs/epics
+9b6fbb1
+
+ docs/milestones/.gitkeep | 0
+ 1 file changed, 0 insertions(+), 0 deletions(-)
+
+$ git ls-tree -r --name-only origin/main
+.gitignore
+.tide/tracker
+CHANGELOG.md
+README.md
+docs/conventions.md
+docs/milestones/.gitkeep
+docs/project-context.md
+docs/reports/.gitkeep
+docs/reports/M6-impl.md
+docs/reports/M6-review.md
+docs/reports/M7-impl.md
+docs/reports/M7-review.md
+docs/reports/retro.md
+greet.py
+pyproject.toml
+test_greet.py
+
+$ git log --format="%h %s" origin/main -4
+9f89208 Release v0.6.1: strip zero-width spaces around names
+9b6fbb1 Release v0.6.0: greet greeting argument and name input cleanup
+b5efe12 Probe setup for M106: greet package and gitlab tracker
+9301e92 Merge branch 'release/v0.5.0' into 'main'
+
+$ git log -2 --format=%B origin/main
+Release v0.6.1: strip zero-width spaces around names
+
+M7 — 이름 앞뒤에서 U+200B · U+FEFF도 지우고 README에 이름 정리
+규칙을 적었다(회고 후속 rf-04). v0.6.0 회고(docs/reports/retro.md) 포함.
+
+Closes #22
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+Release v0.6.0: greet greeting argument and name input cleanup
+
+M6 — 인사말 인자(#17), 이름 앞뒤 공백 정리(#15), 빈 이름은 world(#16),
+README 사용법(#19). tide 골격(docs/) 포함.
+
+Closes #21
+Closes #17
+Closes #15
+Closes #16
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
