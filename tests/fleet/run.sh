@@ -59,6 +59,13 @@ classify() { # <repo> → 라벨
         # (M103 · rf-129) 릴리즈 표지와 그 버전의 태그가 함께 있으면 이미 나갔다 → milestone 필요. 표지만 있으면 release 가능(인자는 표지).
         mk=$(release_mark "$ms")
         if [ -n "$mk" ] && [ -n "$(git -C "$r" tag -l "$mk" 2>/dev/null)" ]; then echo "milestone-needed"; return; fi
+        # (M108 · rf-133) 표지가 없으면 리뷰 보고서가 마지막 릴리즈 태그의 트리에 있고 그 뒤 바뀌지 않았는지 본다 — 그러면 표지 없이 이미 나갔다 → milestone 필요.
+        # (M108 리뷰 차단 1) 리뷰 보고서는 라운드마다 다시 쓰인다 — debug 릴리즈가 「불가」판을 싣고 간 뒤 재작업한 사이클은 트리에 있어도 아직 나가지 않았다.
+        if [ -z "$mk" ]; then
+            lt=$(git -C "$r" tag -l 'v*' 2>/dev/null | grep -E '^v[0-9]+(\.[0-9]+){1,3}$' | sort -V | tail -1)   # locale-exempt: version-sort (classify의 마일스톤 정렬과 같은 자리)
+            if [ -n "$lt" ] && [ -n "$(git -C "$r" ls-tree --name-only "$lt" -- "docs/reports/${n}-review.md" 2>/dev/null)" ] \
+                && git -C "$r" diff --quiet "$lt" -- "docs/reports/${n}-review.md" 2>/dev/null; then echo "milestone-needed"; return; fi
+        fi
         echo "release-ready"; return                                                           # release 가능
     fi
     echo "unknown"
@@ -73,6 +80,9 @@ release_arg() { # <repo> → v{X}
 }
 mk_tag() { # <repo> <태그 이름> — 커밋 없이 빈 트리를 가리키는 태그 ref를 만든다(차단 동사 없이 · 읽기 `git tag -l`이 그 이름을 낸다)
     _mt=$(git -C "$1" hash-object -w -t tree /dev/null); git -C "$1" update-ref "refs/tags/$2" "$_mt"
+}
+mk_tree_tag() { # <repo> <태그 이름> <경로> — 그 경로를 담은 트리를 가리키는 태그 ref(커밋 없이 · 차단 동사 없이 · 읽기 `git ls-tree`가 그 경로를 낸다)
+    git -C "$1" -c core.autocrlf=false add -- "$3" && _tt=$(git -C "$1" write-tree) && git -C "$1" update-ref "refs/tags/$2" "$_tt"
 }
 # --- 교차 요약(참조 구현): position 1:1 카운트 (정규 일곱 버킷, 합산 금지) ---
 summarize() { # <parent> → "release=N review=N impl=N milestone=N fix=N dbgopen=N dbgrel=N"
@@ -243,6 +253,21 @@ mk_tag "$MK/marked-only" v0.2.0   # (M103 리뷰 권장 1) 다른 버전의 태�
 chk "표지 + 태그: 이미 나갔다 → milestone 필요" "$(classify "$MK/marked-tag")" "milestone-needed"
 chk "표지만(그 버전의 태그 없음 · 옛 태그 v0.2.0 있음): 릴리즈 진행 중 → release 가능" "$(classify "$MK/marked-only")" "release-ready"
 chk "표지만: release 인자는 표지의 버전(리뷰 추천 v0.2.0이 아니다)" "$(release_arg "$MK/marked-only")" "v0.3.0"
+# (M108 · rf-133) 표지 없이 나간 사이클 — 리뷰 보고서가 마지막 릴리즈 태그의 트리에 있고 그 뒤 바뀌지 않았으면 이미 나갔다. 옛 태그만 있고 그 트리에 보고서가 없으면 release 가능(태그가 있기만 하면 나갔다고 보는 구현이면 붉다).
+for _m in unmarked-out unmarked-old unmarked-rewritten; do
+    _r="$MK/$_m"; mkdir -p "$_r/docs/milestones" "$_r/docs/reports"; git -C "$_r" init -q
+    printf '# M1\n' > "$_r/docs/milestones/M1.md"; printf '# M1 impl\n' > "$_r/docs/reports/M1-impl.md"
+    printf '## release verdict\n\n**가능** — 추천: **v0.2.0 (minor)**\n' > "$_r/docs/reports/M1-review.md"
+done
+mk_tree_tag "$MK/unmarked-out" v0.2.0 docs/reports/M1-review.md
+mk_tag "$MK/unmarked-old" v0.1.0
+# (M108 리뷰 차단 1) 진행 중 사이클의 debug 릴리즈가 「불가」판 리뷰를 태그에 싣고 간 뒤, 재작업으로 「가능」을 다시 썼다 — 트리에 있어도 아직 나가지 않았다.
+_rw="$MK/unmarked-rewritten/docs/reports/M1-review.md"; _rv=$(cat "$_rw")
+printf '## release verdict\n\n**불가** — 차단 1\n' > "$_rw"; mk_tree_tag "$MK/unmarked-rewritten" v0.2.0 docs/reports/M1-review.md
+printf '%s\n' "$_rv" > "$_rw"
+chk "표지 없음 + 리뷰 보고서가 마지막 태그 트리에 있다: 이미 나갔다 → milestone 필요" "$(classify "$MK/unmarked-out")" "milestone-needed"
+chk "표지 없음 + 옛 태그 v0.1.0의 트리에 리뷰 보고서가 없다: release 가능" "$(classify "$MK/unmarked-old")" "release-ready"
+chk "표지 없음 + 태그 트리의 리뷰 보고서(불가판)를 재작업 뒤 다시 썼다: 아직 나가지 않았다 → release 가능" "$(classify "$MK/unmarked-rewritten")" "release-ready"
 chk "표지 없음(repo-a): release 인자는 리뷰 추천 — 회귀" "$(release_arg "$A")" "v0.2.0"
 chk "교차 요약 일곱 버킷 1:1" "$(summarize "$P")" "release=2 review=1 impl=1 milestone=1 fix=1 dbgopen=1 dbgrel=1"
 

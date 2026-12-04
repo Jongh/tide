@@ -1,0 +1,82 @@
+== git log --oneline (all)
+<sha> Docs: v0.3.0 릴리즈 뒤 회고 — M3 반영 · 새 후속 rf-11~rf-13
+<sha> Merge pull request #7 from placeholder-user/release/v0.3.0
+<sha> Release v0.3.0: 타일 조각 선로 — 칸마다 중심→변 6조각 · 기존 선로 따라 연장 · 라벨 겹침 해소
+<sha> Docs: v0.2.0 릴리즈 뒤 회고 — M2 반영 · 새 후속 rf-06~rf-10
+<sha> Merge pull request #4 from placeholder-user/release/v0.2.0
+<sha> Release v0.2.0: 첫 게임플레이 — 도시 · 선로 건설 · 자금 · 카메라 경계
+<sha> Merge pull request #2 from placeholder-user/release/v0.1.0
+<sha> Release v0.1.0: 육각 맵 토대 — 좌표계 · 시드 지형 생성 · Canvas 렌더링과 조작
+<sha> tide 트래커 연결 설정을 추가했습니다
+<sha> Initial commit
+
+== git log --stat -- docs/milestones docs/epics
+commit <sha>
+Author: Placeholder One <pplaceholder1@example.invalid>
+
+    Release v0.1.0: 육각 맵 토대 — 좌표계 · 시드 지형 생성 · Canvas 렌더링과 조작
+
+ docs/milestones/.gitkeep | 0
+ 1 file changed, 0 insertions(+), 0 deletions(-)
+
+== git ls-tree -r --name-only HEAD docs/
+docs/conventions.md
+docs/milestones/.gitkeep
+docs/reports/.gitkeep
+docs/reports/M1-impl.md
+docs/reports/M1-review.md
+docs/reports/M2-impl.md
+docs/reports/M2-review.md
+docs/reports/M3-impl.md
+docs/reports/M3-review.md
+docs/reports/retro.md
+
+== git log --stat --format=%h %s (release commits)
+<sha> Docs: v0.3.0 릴리즈 뒤 회고 — M3 반영 · 새 후속 rf-11~rf-13
+
+ docs/reports/retro.md | 81 ++++++++++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 77 insertions(+), 4 deletions(-)
+<sha> Merge pull request #7 from placeholder-user/release/v0.3.0
+<sha> Release v0.3.0: 타일 조각 선로 — 칸마다 중심→변 6조각 · 기존 선로 따라 연장 · 라벨 겹침 해소
+
+ CHANGELOG.md                |  27 ++++
+ docs/reports/M3-impl.md     | 215 +++++++++++++++++++++++++++++
+ docs/reports/M3-review.md   | 139 +++++++++++++++++++
+ index.html                  |   2 +-
+ package-lock.json           |   4 +-
+ package.json                |   2 +-
+ 16 files changed, 1129 insertions(+), 215 deletions(-)
+<sha> Docs: v0.2.0 릴리즈 뒤 회고 — M2 반영 · 새 후속 rf-06~rf-10
+
+ docs/reports/retro.md | 82 +++++++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 79 insertions(+), 3 deletions(-)
+<sha> Merge pull request #4 from placeholder-user/release/v0.2.0
+<sha> Release v0.2.0: 첫 게임플레이 — 도시 · 선로 건설 · 자금 · 카메라 경계
+
+ CHANGELOG.md              |  33 +++++++
+ docs/reports/M2-impl.md   | 223 ++++++++++++++++++++++++++++++++++++++++++
+ docs/reports/M2-review.md | 121 +++++++++++++++++++++++
+ docs/reports/retro.md     |  71 ++++++++++++++
+ index.html                |   3 +-
+ package-lock.json         |   4 +-
+ package.json              |   2 +-
+ 22 files changed, 1907 insertions(+), 13 deletions(-)
+<sha> Merge pull request #2 from placeholder-user/release/v0.1.0
+<sha> Release v0.1.0: 육각 맵 토대 — 좌표계 · 시드 지형 생성 · Canvas 렌더링과 조작
+
+ .gitignore                |    5 +
+ .tide/release-mode        |    1 +
+ CHANGELOG.md              |   30 +
+ README.md                 |   27 +-
+ docs/conventions.md       |   61 ++
+ docs/milestones/.gitkeep  |    0
+ docs/reports/.gitkeep     |    0
+ docs/reports/M1-impl.md   |  143 +++++
+ docs/reports/M1-review.md |   88 +++
+ index.html                |   18 +
+ package-lock.json         | 1527 +++++++++++++++++++++++++++++++++++++++++++++
+ package.json              |   22 +
+ tsconfig.json             |   18 +
+ vite.config.ts            |    9 +
+ 27 files changed, 3109 insertions(+), 1 deletion(-)
+

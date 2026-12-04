@@ -89,6 +89,17 @@ function Classify($r) {
         # a mark without the tag means the release is in progress -> release-ready (its argument is the mark).
         $mk = ReleaseMark $ms.FullName
         if ($mk -ne '' -and (& git -C $r tag -l $mk 2>$null)) { return 'milestone-needed' }
+        # (M108 rf-133) no mark: the review report inside the tree of the last release tag, unchanged since, means the cycle went out without a mark -> milestone-needed
+        # (M108 review blocker 1) review reports are rewritten every round -- a cycle whose 'not ready' report rode a debug release tag and was rewritten after rework has not gone out
+        if ($mk -eq '') {
+            $lt = @(& git -C $r tag -l 'v*' 2>$null) | Where-Object { $_ -match '^v[0-9]+(\.[0-9]+){1,3}$' } |
+                Sort-Object { [version]($_.Substring(1)) } | Select-Object -Last 1
+            $rp = 'docs/reports/' + $n + '-review.md'
+            if ($lt -and (& git -C $r ls-tree --name-only $lt -- $rp 2>$null)) {
+                & git -C $r diff --quiet $lt -- $rp 2>$null
+                if ($LASTEXITCODE -eq 0) { return 'milestone-needed' }
+            }
+        }
         return 'release-ready'
     }
     return 'unknown'
@@ -114,6 +125,12 @@ function MkTag($r, [string]$name) {
     $e = Join-Path $sbx 'empty.bin'
     if (-not (Test-Path $e)) { [System.IO.File]::WriteAllBytes($e, [byte[]]@()) }
     $t = & git -C $r hash-object -w -t tree $e
+    & git -C $r update-ref ('refs/tags/' + $name) $t
+}
+# (M108 rf-133) a tag ref pointing at a tree that holds one path -- no commit and no blocked verb (the read `git ls-tree` lists the path)
+function MkTreeTag($r, [string]$name, [string]$path) {
+    & git -C $r -c core.autocrlf=false add -- $path
+    $t = & git -C $r write-tree
     & git -C $r update-ref ('refs/tags/' + $name) $t
 }
 # --- cross-summary reference: 1:1 position counts (canonical 7 buckets, no lumping) ---
@@ -311,6 +328,24 @@ try {
     Chk "mark + tag: already out -> milestone-needed" (Classify (Join-Path $MK 'marked-tag')) 'milestone-needed'
     Chk "mark only (no tag of that version, older tag v0.2.0): release in progress -> release-ready" (Classify (Join-Path $MK 'marked-only')) 'release-ready'
     Chk "mark only: release argument is the mark (not the review's v0.2.0)" (ReleaseArg (Join-Path $MK 'marked-only')) 'v0.3.0'
+    # (M108 rf-133) a cycle that went out without a mark -- its review report sits, unchanged since, in the tree of the last release tag. An older tag
+    # whose tree lacks the report stays release-ready (an implementation that treats any tag as "went out" turns red).
+    foreach ($m in @('unmarked-out', 'unmarked-old', 'unmarked-rewritten')) {
+        $rr = Join-Path $MK $m; GitInit $rr
+        W (Join-Path $rr 'docs\milestones\M1.md') '# M1'
+        W (Join-Path $rr 'docs\reports\M1-impl.md') '# M1 impl'
+        W (Join-Path $rr 'docs\reports\M1-review.md') ("## release verdict`n`n**" + $OK + "** -- rec: **v0.2.0 (minor)**`n")
+    }
+    MkTreeTag (Join-Path $MK 'unmarked-out') 'v0.2.0' 'docs/reports/M1-review.md'
+    MkTag (Join-Path $MK 'unmarked-old') 'v0.1.0'
+    # (M108 review blocker 1) a debug release tag carried the 'not ready' round of the review; rework rewrote it as 'ready' -- not gone out yet
+    $rw = Join-Path $MK 'unmarked-rewritten'; $rwf = Join-Path $rw 'docs\reports\M1-review.md'; $rv = Get-Content -Raw -Path $rwf
+    W $rwf ("## release verdict`n`n**" + $BAD + "** -- blocker 1`n")
+    MkTreeTag $rw 'v0.2.0' 'docs/reports/M1-review.md'
+    Set-Content -Path $rwf -Value $rv -NoNewline -Encoding utf8
+    Chk "no mark + review report in the last tag's tree: already out -> milestone-needed" (Classify (Join-Path $MK 'unmarked-out')) 'milestone-needed'
+    Chk "no mark + older tag v0.1.0 whose tree lacks the report: release-ready" (Classify (Join-Path $MK 'unmarked-old')) 'release-ready'
+    Chk "no mark + the tag tree holds the review report but rework rewrote it since: release-ready" (Classify (Join-Path $MK 'unmarked-rewritten')) 'release-ready'
     Chk "no mark (repo-a): release argument is the review recommendation -- regression" (ReleaseArg $A) 'v0.2.0'
     Chk "cross-summary 7 buckets 1:1" (Summarize $P) 'release=2 review=1 impl=1 milestone=1 fix=1 dbgopen=1 dbgrel=1'
 

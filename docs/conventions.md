@@ -66,7 +66,7 @@ tide는 porpoise의 개발 방법론(마일스톤 → 구현 → 리뷰 → 릴�
   | `milestone` | **최대 번호** 사이클 — 번호와 제목. 어디서 읽는지는 `docs/conventions-tracker.md`의 "트래커 계약" 절 읽기 항목 `rd-cycle-latest`가 정한다(M98) |
   | `impl-report` | `docs/reports/M{N}-impl.md` 존재 여부 — 있으면 개요의 **재작업 라운드(rework)** 값(없으면 0 — 판정 `불가` 갈래가 리뷰 쪽 값과 견준다 · M85) |
   | `review-report` | `docs/reports/M{N}-review.md` 존재 여부 — 있으면 **릴리즈 판정**(`가능`/`불가`)과 추천 버전, 계측 줄의 **재작업 라운드(rework)** 값(없으면 0) |
-  | `release-mark` | `milestone` 행이 고른 사이클의 메타데이터에 있는 릴리즈 표지 `- released: v{X}`의 값과, 태그 `v{X}`가 있는지(`git tag` 읽기). 표지는 읽기 항목 `rd-cycle-doc`이 돌려주는 계획에서 읽는다(연결한 레포에서는 사이클 이슈 본문의 같은 줄). 표지가 없으면 「없음」 — 판정 `가능` 갈래가 이것으로 「이미 나갔다」 · 「릴리즈 진행 중」을 가른다(M103 · `rf-129`) |
+  | `release-mark` | `milestone` 행이 고른 사이클의 메타데이터에 있는 릴리즈 표지 `- released: v{X}`의 값과, 태그 `v{X}`가 있는지(`git tag` 읽기). 표지는 읽기 항목 `rd-cycle-doc`이 돌려주는 계획에서 읽는다(연결한 레포에서는 사이클 이슈 본문의 같은 줄). 표지가 없으면 「없음」 — 판정 `가능` 갈래가 이것으로 「이미 나갔다」 · 「릴리즈 진행 중」을 가른다(M103 · `rf-129`). 「없음」이면 그 사이클의 리뷰 보고서가 마지막 릴리즈 태그의 트리에 있는지와 그 태그 뒤 바뀌지 않았는지도 읽는다(`git tag` · `git ls-tree` · `git diff --quiet` — 미릴리즈 debug 보고서를 가르는 읽기에 「바뀌지 않았다」를 더했다 · 그 기준은 "debug 세션" 절 · M108 `rf-133`) |
   | `version` | 버전 파일(`Cargo.toml`·`package.json`·`pyproject.toml`·`.claude-plugin/plugin.json` 등)의 현재 버전 |
   | `phase` | `.tide/phase`의 현재 값 (파일 없으면 "없음") |
   | `debug-report` | `docs/reports/debug-*.md` 중 **최대 번호** — 존재 여부와, 있으면 판정·추천 버전. **리뷰보고서와 동일한 판정 형식**이라 `review-report`와 같은 방식으로 읽는다 |
@@ -682,7 +682,9 @@ advisory 힌트의 **단일 원본**이다 — 두 스킬은 이 절을 인용�
   - `보완 필요`(판정 불가) → 보완 후 `/tide:impl M{N}` — 재작업이 이미 끝났으면 `/tide:review`(그 갈래는 status의 규칙이 가른다 · M85)
   - `release 가능`(판정 가능) → `/tide:release v{추천}` — 그 사이클에 릴리즈 표지가 있으면 **인자를 표지에서 읽는다**
     (`/tide:release v{표지}`). 표지와 그 버전의 태그가 함께 있는 사이클은 이미 나갔으므로 `milestone 필요`로 센다(M103 · 조건은 status의
-    규칙이 가르고, 여기 적는 것은 position과 인자의 매핑이다 — 위 `debug 릴리즈 가능`의 추천 버전 줄과 같은 성격)
+    규칙이 가르고, 여기 적는 것은 position과 인자의 매핑이다 — 위 `debug 릴리즈 가능`의 추천 버전 줄과 같은 성격).
+    표지가 없어도 status의 규칙이 「이미 나갔다」로 가른 사이클(리뷰 보고서가 마지막 릴리즈 태그의 트리에 있고 그 뒤 바뀌지 않았다)은 `milestone 필요`로 센다(M108 · `rf-133`)
+  - status의 「트래커 미연결」 갈래(M108 · `rf-138`)는 position이 없다 — fleet은 자식 레포를 판별 없이 로컬 문서로 읽으므로(`docs/conventions-tracker.md`의 "트래커 계약" 절 「판별을 부르는 스킬」) 그 상태를 보지 못한다
 - **잔재 `phase=debug`는 position이 아니다** — 열린 세션이 없는데 `.tide/phase`가 `debug`면 **잔재
   사실을 함께 알리고** 나머지 규칙으로 분류한다. status와 같은 처리이며 읽기 전용이라 고치지 않는다.
 - **교차 요약은 이 일곱 position을 1:1로 집계한다**(합산·분리 금지). 고정 형식:
