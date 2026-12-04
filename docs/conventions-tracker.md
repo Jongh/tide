@@ -234,7 +234,7 @@ GitLab은 만들기 · 라벨 붙이기가 없는 라벨을 그 자리에서 만
 스킬 다섯(`milestone` · `impl` · `review` · `release` · `cycle`)의 멈춤 문장이 이 갈래를 함께 든다 — 「판별이 정한 어댑터의 쓰기 표가 「아직 없다」이면」(M104 재작업 1). 처음에는 스킬 문면을 두고 이 문단만 넓혔는데, 스킬의 멈춤 조건이 「트래커 미연결」 알림에만 걸려 있어 스킬 문면대로라면 이 갈래는 쓰기 항목을 만나는 자리(태스크를 마친 뒤 · 버전 파일을 고친 뒤)에서야 멈춘다 — 문면을 읽어 찾은 것이고 스킬을 돌려 본 것이 아니다.
 멈추는 자리는 판별 바로 다음이다 — 계획을 읽기 전이고, 태스크를 마치거나 보고서를 쓴 뒤가 아니다. 그래서 스킬은 쓰기 항목을 가리키는 문장에서 이 규칙을 이름으로 가리키고, 그 문장은 판별 포인터 곁에 둔다. `release`의 문서 커밋 경로(`docs` 동작)는 판별을 하지 않으므로 이 규칙에 들지 않는다.
 알림은 판별이 낸 「트래커 미연결」 줄에 이어 「이 레포의 계획은 트래커에 있어 진행하지 않고 멈춥니다」 한 줄이다(두 줄 모두 문구 그대로 낸다). 그 레포의 계획은 트래커에 있으므로 로컬 문서에서 읽은 것으로 구현 · 리뷰 · 릴리즈를 잇지 않는다.
-읽기만 하는 스킬(쓰기 항목을 부르지 않는 스킬)은 위 「판별 순서」대로 로컬 문서에서 읽고 계속 간다. 로컬 문서에 써 두고 나중에 올리는 길(변환 대기 표지)은 변환이 서는 사이클의 몫이다 — 올리는 변환이 없는 동안 로컬에 쓰면 계획이 두 벌로 갈린다.
+읽기만 하는 스킬(쓰기 항목을 부르지 않는 스킬)은 위 「판별 순서」대로 로컬 문서에서 읽고 계속 간다. 그 가운데 `status`는 곧 멈출 단계를 권하지 않고 연결을 바로잡으라고 안내한다(M108 · `rf-138` — 갈래의 단일 원본은 `skills/status/SKILL.md`의 「다음 커맨드 판단 규칙」). 로컬 문서에 써 두고 나중에 올리는 길(변환 대기 표지)은 변환이 서는 사이클의 몫이다 — 올리는 변환이 없는 동안 로컬에 쓰면 계획이 두 벌로 갈린다.
 
 **쓰다가 끊겼을 때** — 한 단계의 쓰기가 둘 이상인 자리에서 앞의 것만 성공하면 성공한 것을 되돌리지 않는다. 무엇이 쓰였고(만든 이슈의 번호) 무엇이 남았는지 알리고 멈춘다. 남은 쓰기는 알린 번호로 그 쓰기 항목만 다시 한다 —
 `milestone` 단계를 처음부터 다시 돌리면 새 번호의 사이클이 하나 더 생긴다.
@@ -458,7 +458,7 @@ M97 시점에 `ti-absorb`에서 실측이 닿은 것은 **흡수 댓글 한 줄*
 
 항목별 결과와 남긴 식별자는 보관 디렉터리의 `README.md`에 적는다. 남기는 식별자는 보관 전에 사용자에게 보이고 확인받는다. 이 절차로 보관한 디렉터리는 아래 선언이 든다.
 
-  - `tracker-record-dirs:` docs/reports/M99-recordings docs/reports/M100-recordings docs/reports/M101-recordings docs/reports/M102-recordings docs/reports/M104-recordings docs/reports/M105-recordings docs/reports/M106-recordings
+  - `tracker-record-dirs:` docs/reports/M99-recordings docs/reports/M100-recordings docs/reports/M101-recordings docs/reports/M102-recordings docs/reports/M104-recordings docs/reports/M105-recordings docs/reports/M106-recordings docs/reports/M108-recordings
 
 그 디렉터리의 기록 파일은 이름이 영숫자 · 점 · 밑줄 · 붙임표만이고 `.json` 또는 `.txt`로 끝난다. `README.md`는 파일마다 그 이름을 백틱으로 한 번 이상 든다.
 `docs/reports/M97-recordings/`는 이 절차가 서기 전의 기록이라 여기 들지 않는다(그 README는 이름을 중괄호로 묶어 적는다).
