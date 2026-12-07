@@ -1,0 +1,5 @@
+==== setup: a cycle made on the tracker after connecting (no local doc; number above local max M110)
+$ gh issue create --title "M111 — 연결 뒤 트래커에서 만든 사이클" --label tide:cycle --body-file BODY
+https://github.com/placeholder-user/시험레포/issues/14
+exit 0
+local docs/milestones max: 110 ; local M111.md exists: no ; .tide/tracker = github

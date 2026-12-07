@@ -1,0 +1,13 @@
+==== run adapter=github approve=1
+td-explicit: github (from setting) | td-remote host: github.com
+$ gh repo view placeholder-user/시험레포 --json name
+  -> exit 0 | out '{"name":"시험레포"}' | err ''
+phase=convert
+mark-since: 70 (ms-own-decl)
+local targets: epics ['E1', 'E2', 'E3', 'E4', 'E5'] cycles ['M109']
+$ gh issue list --label tide:epic --state all --limit 1000 --json number,title,state
+  -> exit 0 | out '[{"number":9,"state":"OPEN","title":"E5 — 사이클 계획을 레포의 이슈 트래커에 두고, 닿지 않을 때만 로컬 문서로 둔다"},{"number":7,"state":"OPEN","title":"E5 — 사이클 계획을 레포의 이슈 트래커에 두고, 닿지 않을 때만 로컬 문서로 둔다"},{"number":6,"state":"OPEN","title":"E4 — 검증을 줄이지 않고 검증에 드는 시간을 줄인다"},{"number":5,"state":"OPEN","title":"E3 — 남의 저장소에서 도는 tide"' | err ''
+$ gh issue list --label tide:cycle --state all --limit 1000 --json number,title,state
+  -> exit 0 | out '[{"number":10,"state":"OPEN","title":"M109 — 로컬 계획을 GitHub 이슈로 옮기는 변환을 새 커맨드 `/tide:convert`로 세우고, 시험 레포에서 멱등을 잰다"},{"number":8,"state":"OPEN","title":"M109 — 로컬 계획을 GitHub 이슈로 옮기는 변환을 새 커맨드 `/tide:convert`로 세우고, 시험 레포에서 멱등을 잰다"},{"number":2,"state":"OPEN","title":"M108 released cycle with a local d' | err ''
+STOP: duplicate heads {'E5': [9, 7], 'M109': [10, 8]}
+phase=idle

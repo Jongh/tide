@@ -1,0 +1,4 @@
+==== setup: new local epic doc E7 (status: open) in the connected copy (copy only)
+# E7 — new local epic written after connecting
+
+- status: open

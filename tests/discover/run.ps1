@@ -2211,10 +2211,10 @@ try {
     # SOLE place enumerating this roster, with the published page site/docs/concepts.md as the ONLY
     # exception. This part enforces that declaration. Background: M36 got this fact wrong THREE times on
     # the same axis because the roster was replicated in five files and each round fixed only some.
-    # The conventions declaration covers BOTH lists (the six that write phase and the six that do not),
+    # The conventions declaration covers BOTH lists (the seven that write phase -- M109 added convert -- and the six that do not),
     # so the enforcement covers both as well -- declaration width == enforcement width (M37 review
     # blocker #1).
-    #   - WRITER roster line = one line holding all six command names AND the word 'phase'
+    #   - WRITER roster line = one line holding all the roster's command names AND the word 'phase'
     #     (command-catalog rows are not phase context, so they do not match).
     #   - NON-WRITER roster = prose spread over SEVERAL lines in both files, so it is extracted as the
     #     SHORTEST run of consecutive lines (window, max 4) holding all six names.
@@ -2594,7 +2594,7 @@ try {
     # new one. The conventions section "2.0 stability" fixes the roster's enumerators at TWO files
     # (conventions + README); every other living document points at that section instead of restating
     # the names. This case enforces that declaration.
-    #   "12 commands" and "11 commands" are DIFFERENT FACTS -- the former is the actual count of
+    #   "13 commands" and "11 commands" are DIFFERENT FACTS -- the former is the actual count of
     #   skills/*/SKILL.md files (B1 counts and compares it), the latter is a FROZEN DECLARATION that no
     #   filesystem can count, so it is only enforceable by roster comparison. That is why this cannot be
     #   bolted onto B1 and needs its own extractor.

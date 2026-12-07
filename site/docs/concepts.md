@@ -15,8 +15,8 @@ release 커밋 하나로 모입니다. 해당 원칙은 프롬프트 지시에 �
 ## 상태 파일 `.tide/phase`
 
 - 위치는 `.tide/phase`이며, 현재 단계명 한 줄이 들어갑니다
-  (`milestone` / `impl` / `review` / `release` / `debug` / `idle`).
-- phase 기록 커맨드 6종(`milestone`·`impl`·`review`·`release`·`debug`·`cycle`)은 자기 단계명을 기록하고,
+  (`milestone` / `impl` / `review` / `release` / `debug` / `convert` / `idle`).
+- phase 기록 커맨드 7종(`milestone`·`impl`·`review`·`release`·`debug`·`cycle`·`convert`)은 자기 단계명을 기록하고,
   최종 보고 직전에 `idle`로 되돌립니다. 기록 시점은 각 커맨드의 절차가 정합니다. 전제조건을 먼저
   검사하는 커맨드는 그 검사를 통과한 뒤에 기록하므로, 검사에서 중단되면 phase가 기록되지 않습니다.
   어느 커맨드가 어느 시점에 쓰는지는 해당 SKILL이 단일 원본입니다.
@@ -39,7 +39,7 @@ tide-guard hook은 `.tide/phase` 상태를 보고 git 작업을 기계적으로 
 - 상태 파일이 없을 때: 아무것도 차단하지 않습니다. 따라서 tide를 쓰지 않는 프로젝트나
   사용자의 수동 git 작업에는 영향을 주지 않습니다.
 - fresh clone 창(고지 후 수용): `.tide/phase`는 커밋되지 않습니다. 이 때문에
-  **fresh clone·신규 머신·플러그인 설치 직후에는 보호가 0**입니다. 해당 창은 위 phase 기록 커맨드 6종 중
+  **fresh clone·신규 머신·플러그인 설치 직후에는 보호가 0**입니다. 해당 창은 위 phase 기록 커맨드 7종 중
   하나가 실제로 phase를 기록할 때 닫히며, 호출만으로는 닫히지 않습니다. 나머지 6종은 phase를 쓰지 않습니다
   (`kickoff`·`status`가 여기 들어갑니다). 또한 기록 시점이 커맨드마다 다르므로, 전제조건을 먼저 검사하는
   커맨드가 그 검사에서 중단되면 phase가 기록되지 않아 창이 그대로 열려 있습니다.

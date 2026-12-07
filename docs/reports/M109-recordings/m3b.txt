@@ -1,0 +1,21 @@
+==== run adapter=github
+td-explicit: github (from argument) | td-remote host: github.com
+$ gh repo view placeholder-user/시험레포 --json name
+  -> exit 0 | out '{"name":"시험레포"}' | err ''
+phase=convert
+mark-since: 70 (ms-own-decl)
+local targets: epics ['E1', 'E2', 'E3', 'E4', 'E5'] cycles ['M109']
+$ gh issue list --label tide:epic --state all --limit 1000 --json number,title,state
+  -> exit 0 | out '[]' | err ''
+$ gh issue list --label tide:cycle --state all --limit 1000 --json number,title,state
+  -> exit 0 | out '[]' | err ''
+plan:
+  epic E1: 만듦
+  epic E2: 만듦
+  epic E3: 만듦
+  epic E4: 만듦
+  epic E5: 만듦
+  cycle M109: 만듦
+  attach: [('M109', 'E5')]
+STOP: not approved
+phase=idle

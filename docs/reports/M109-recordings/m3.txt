@@ -1,0 +1,13 @@
+==== run adapter=github approve=1
+td-explicit: github (from argument) | td-remote host: github.com
+$ gh repo view placeholder-user/시험레포 --json name
+  -> exit 0 | out '{"name":"시험레포"}' | err ''
+phase=convert
+mark-since: 70 (ms-own-decl)
+local targets: epics ['E1', 'E2', 'E3', 'E4', 'E5'] cycles ['M109']
+$ gh issue list --label tide:epic --state all --limit 1000 --json number,title,state
+  -> exit 0 | out '[]' | err ''
+$ gh issue list --label tide:cycle --state all --limit 1000 --json number,title,state
+  -> exit 0 | out '[{"number":1,"state":"OPEN","title":"M999 legacy cycle unknown to local"}]' | err ''
+STOP: 트래커에 로컬 문서가 없는 사이클 · 에픽이 있어 변환하지 않고 멈춥니다: M999
+phase=idle
