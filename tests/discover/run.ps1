@@ -103,7 +103,7 @@ function Chk($desc, $got, $want) {
 # that line. An unknown label is a LOUD FAILURE, never a quiet zero-case green (same positive-control
 # shape as F3/F4).
 $script:PART_SEL = $Part
-$PART_LABELS = 'A B C D E F G H I J K L M N O P Q R S T U V W'
+$PART_LABELS = 'A B C D E F G H I J K L M N O P Q R S T U V W X'
 function PartKnown($label) {   # <label> -> yes|no
     if ((' ' + $PART_LABELS + ' ').Contains(' ' + $label + ' ')) { return 'yes' } else { return 'no' }
 }
@@ -1840,6 +1840,14 @@ W|W40|seps|CONV|measure-axis:|no forbidden separator in the measure-axis declara
 W|W41|seps|CONV|measure-axis-job:|no forbidden separator in the measure-axis-job declaration tail
 W|W44|count|CONV|measure-axis-names:|measure-axis-names declaration line is exactly 1
 W|W48|seps|CONV|measure-axis-names:|no forbidden separator in the measure-axis-names declaration tail
+X|X1|count|CONV_TRK|tracker-fake-dir:|exactly one tracker-fake-dir declaration line
+X|X2|seps|CONV_TRK|tracker-fake-dir:|no forbidden separator in the tracker-fake-dir declaration tail
+X|X3|count|CONV_TRK|tracker-convert-results:|exactly one tracker-convert-results declaration line
+X|X4|seps|CONV_TRK|tracker-convert-results:|no forbidden separator in the tracker-convert-results declaration tail
+X|X5|dup|CONV_TRK|tracker-convert-results:|main check - convert-result names are unique
+X|X6|def|CONV_TRK|tracker-convert-results:|main check - every convert-result name has exactly one definition item
+X|X7|orphan|CONV_TRK|tracker-convert-results:|main check - every convert-result definition item has a declared name (0 orphans)
+X|X8|order|CONV_TRK|tracker-convert-results:|main check - convert-result definition items follow the declared name order
 -|-|cover|CONV|status-items:|N1
 -|-|cover|CONV|autonomy-level:|N2
 -|-|cover|CONV|autonomy-default:|N10
@@ -10455,6 +10463,498 @@ try {
     $axtFirst = if ($MN_VALS.Count -gt 0) { $MN_VALS[0] } else { '' }
     [System.IO.File]::WriteAllText($axtFix, ([string](ReadUtf8 $IMPL_TPL)) + "`n| " + (Uni 0xB85C,0xCEEC) + ' `' + $axtFirst + '` |' + "`n" + '| CI `' + $MJ_JOB + '` |' + "`n", (New-Object System.Text.UTF8Encoding $false))
     Chk "W47: control -- the verdict function catches a declared-name backticked-token fixture" ([string]((AxisNameTokenHits $axtFix) - (AxisNameTokenHits $IMPL_TPL))) '2'
+    }
+
+    # === Part X (M110) -- fake adapter: the detection / conversion reference implementation fed recorded tracker responses ======
+    # The contract is the "fake adapter" subsection of the tracker fragment (`docs/conventions-tracker.md`). Each fixture in the
+    # directory named by `tracker-fake-dir:` is one state (`{state}.txt`); FkEval reads it, concludes detection (`kind: detect`) or
+    # conversion (`kind: convert`) and the cases compare that with the `expect` lines of the same file. Step / reason / adapter /
+    # result NAMES are read from the declarations (`tracker-detect-steps:` / `tracker-local-reasons:` / `tracker-adapters:` /
+    # `tracker-convert-results:`) and used by position -- no name list is written in the runner. The map from detection-table cells
+    # to code is in the Part X section of the README. The sh twin runs one awk program (`FK_AWK`) with the same rules.
+    # Helpers live OUTSIDE the part guard (rf-60).
+    $TFD_KEY = 'tracker-fake-dir:'
+    $TCR_KEY = 'tracker-convert-results:'
+    function FkOeq([string]$a, [string]$b) { return [string]::Equals($a, $b, [System.StringComparison]::Ordinal) }
+    function FkTrim([string]$s) { return $s.Trim([char[]]@([char]0x20, [char]0x09)) }
+    function FkWords([string]$s) { return @($s -split '[ \t]+' | Where-Object { $_ -ne '' }) }
+    function FkLead([string]$s) { $m = [regex]::Match($s, '^[0-9]+'); if ($m.Success) { return [int]$m.Value } else { return 0 } }
+    function FkIn([string]$v, $arr) { foreach ($x in @($arr)) { if (FkOeq $x $v) { return $true } }; return $false }
+    function FkDict { return ,(New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)) }
+    function FkDir([string]$trk = '') {
+        # [fragment] -> absolute path of the fixture directory (first token of the declaration; empty when there is no declaration).
+        $d = [string](@(DnNames $TFD_KEY (RdTrk $trk)) | Select-Object -First 1)
+        if ($d -eq '') { return '' }
+        return (Join-Path $ROOT $d)
+    }
+    function FkFiles([string]$dir) {
+        # <dir> -> fixture paths (`*.txt`, one level, names starting with a dot excluded, ordinal order) -- same as the sh glob.
+        if ($dir -eq '' -or -not (Test-Path -LiteralPath $dir -PathType Container)) { return @() }
+        $names = @(Get-ChildItem -LiteralPath $dir -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name.EndsWith('.txt', [System.StringComparison]::Ordinal) -and -not $_.Name.StartsWith('.', [System.StringComparison]::Ordinal) } | ForEach-Object { $_.FullName })
+        $arr = [string[]]$names
+        [Array]::Sort($arr, [System.StringComparer]::Ordinal)
+        return @($arr)
+    }
+    function FkKnum([string]$k) { return (FkLead $k.Substring(1)) }
+    function FkKless([string]$a, [string]$b) {
+        $ca = [int][char]$a[0]; $cb = [int][char]$b[0]
+        if ($ca -ne $cb) { return ($ca -lt $cb) }
+        return ((FkKnum $a) -lt (FkKnum $b))
+    }
+    function FkSortKeys($keys) {
+        # -> the keys joined by one space: epics before cycles, then by number (insertion sort -- same as the awk `sortkeys`).
+        $a = New-Object System.Collections.Generic.List[string]
+        foreach ($k in @($keys)) { if ($null -ne $k -and [string]$k -ne '') { [void]$a.Add([string]$k) } }
+        for ($i = 1; $i -lt $a.Count; $i++) {
+            $t = $a[$i]; $j = $i - 1
+            while ($j -ge 0 -and (FkKless $t $a[$j])) { $a[$j + 1] = $a[$j]; $j-- }
+            $a[$j + 1] = $t
+        }
+        return ($a -join ' ')
+    }
+    function FkJstr([string]$s, [string]$k) {
+        $p = '"' + $k + '":"'
+        $i = $s.IndexOf($p, [System.StringComparison]::Ordinal)
+        if ($i -lt 0) { return '' }
+        $t = $s.Substring($i + $p.Length)
+        $j = $t.IndexOf([char]'"')
+        if ($j -ge 0) { return $t.Substring(0, $j) } else { return '' }
+    }
+    function FkJnum([string]$s, [string]$k) {
+        $p = '"' + $k + '":'
+        $i = $s.IndexOf($p, [System.StringComparison]::Ordinal)
+        if ($i -lt 0) { return '' }
+        $m = [regex]::Match($s.Substring($i + $p.Length), '^[0-9]+')
+        if ($m.Success) { return $m.Value } else { return '' }
+    }
+    function FkHead([string]$t) {
+        $sp = $t.IndexOf([char]' ')
+        if ($sp -lt 1) { return '' }
+        $h = $t.Substring(0, $sp)
+        if ([regex]::IsMatch($h, '^[EM][0-9]+$')) { return $h } else { return '' }
+    }
+    function FkUrl([string]$u) {
+        # -> scheme / host / host:port of an origin URL (`scheme://[user@]host[:port]/path` or the scp form `user@host:path`).
+        $r = @{ scheme = ''; h = ''; hp = '' }
+        $p = $u.IndexOf('://', [System.StringComparison]::Ordinal)
+        if ($p -ge 0) {
+            $r.scheme = $u.Substring(0, $p); $rest = $u.Substring($p + 3)
+            $j = $rest.IndexOf([char]'/'); if ($j -ge 0) { $hp = $rest.Substring(0, $j) } else { $hp = $rest }
+            $at = $hp.IndexOf([char]'@'); while ($at -ge 0) { $hp = $hp.Substring($at + 1); $at = $hp.IndexOf([char]'@') }
+            $r.hp = $hp; $j = $hp.IndexOf([char]':'); if ($j -ge 0) { $r.h = $hp.Substring(0, $j) } else { $r.h = $hp }
+        } else {
+            $at = $u.IndexOf([char]'@'); if ($at -ge 0) { $rest = $u.Substring($at + 1) } else { $rest = $u }
+            $j = $rest.IndexOf([char]':'); if ($j -ge 0) { $r.h = $rest.Substring(0, $j) } else { $r.h = $rest }
+            $r.hp = $r.h; $r.scheme = 'scp'
+        }
+        return $r
+    }
+    function FkParse([string]$path) {
+        # -> the fixture as a table: scalar keys, local plan lines, calls (exit code + stdout lines) and expectations.
+        $f = @{ kind = ''; origin = ''; setting = '-'; token = ''; adapter = ''; after = '-'; wstop = '-'; wattach = '-'; wad = ''; wtr = ''; wre = '' }
+        $f.le = New-Object System.Collections.Generic.List[string]
+        $f.lc = New-Object System.Collections.Generic.List[string]
+        $f.wplan = New-Object System.Collections.Generic.List[string]
+        $f.ex = FkDict
+        $f.outs = FkDict
+        $cur = ''
+        foreach ($line in [System.IO.File]::ReadAllLines($path)) {
+            $i = $line.IndexOf([char]':')
+            if ($i -lt 0) { continue }
+            $key = $line.Substring(0, $i); $val = $line.Substring($i + 1)
+            if ($val.StartsWith(' ', [System.StringComparison]::Ordinal)) { $val = $val.Substring(1) }
+            if (FkOeq $key 'call') {
+                $cw = @(FkWords $val); $cur = $cw[0]; $e = ''; if ($cw.Count -ge 2) { $e = $cw[1] }
+                if ($e.StartsWith('exit=', [System.StringComparison]::Ordinal)) { $e = $e.Substring(5) }
+                $f.ex[$cur] = $e; $f.outs[$cur] = New-Object System.Collections.Generic.List[string]
+                continue
+            }
+            if (FkOeq $key 'out') { if ($cur -ne '') { [void]$f.outs[$cur].Add($val) }; continue }
+            if (FkOeq $key 'kind') { $f.kind = $val }
+            elseif (FkOeq $key 'origin') { $f.origin = $val }
+            elseif (FkOeq $key 'setting') { $f.setting = FkTrim $val }
+            elseif (FkOeq $key 'token') { $f.token = $val }
+            elseif (FkOeq $key 'adapter') { $f.adapter = $val }
+            elseif (FkOeq $key 'after') { $f.after = $val }
+            elseif (FkOeq $key 'local-epic') { [void]$f.le.Add($val) }
+            elseif (FkOeq $key 'local-cycle') { [void]$f.lc.Add($val) }
+            elseif (FkOeq $key 'expect') { $cw = @(FkWords $val); [void]$f.wplan.Add($cw[0] + '=' + $cw[1]) }
+            elseif (FkOeq $key 'expect-stop') { $f.wstop = $val }
+            elseif (FkOeq $key 'expect-attach') { $f.wattach = $val }
+            elseif (FkOeq $key 'expect-adapter') { $f.wad = $val }
+            elseif (FkOeq $key 'expect-trail') { $f.wtr = $val }
+            elseif (FkOeq $key 'expect-reason') { $f.wre = $val }
+        }
+        return $f
+    }
+    function FkCall($f, [string]$c) { if (-not $f.ex.ContainsKey($c)) { return 'missing' }; if (-not (FkOeq ([string]$f.ex[$c]) '0')) { return 'fail' }; return 'ok' }
+    function FkNout($f, [string]$c) { if ($f.outs.ContainsKey($c)) { return $f.outs[$c].Count } else { return 0 } }
+    function FkLast($f, [string]$c) { $n = FkNout $f $c; if ($n -gt 0) { return (FkTrim $f.outs[$c][$n - 1]) } else { return '' } }
+    function FkBody($f, [string]$c) { $n = FkNout $f $c; $s = ''; for ($i = 0; $i -lt $n - 1; $i++) { $s += $f.outs[$c][$i] }; return $s }
+    function FkAll($f, [string]$c) { $n = FkNout $f $c; $s = ''; for ($i = 0; $i -lt $n; $i++) { $s += $f.outs[$c][$i] }; return $s }
+    function FkListed($f, [string]$c, [string]$h) { $n = FkNout $f $c; for ($i = 0; $i -lt $n; $i++) { if (FkOeq (FkTrim $f.outs[$c][$i]) $h) { return $true } }; return $false }
+    function FkTokRest([string]$s, [int]$n) { for ($i = 0; $i -lt $n; $i++) { $s = [regex]::Replace($s, '^[^ ]+ ', '') }; return $s }
+    function FkDetect($f, $stp, $rsn, $adp) {
+        # Detection, cell by cell of the detection procedure table (README Part X has the map). Output: adapter / trail / reason.
+        $trail = $stp[0]; $rs = ''; $plat = ''; $ver = ''
+        if (FkOeq $f.setting '-') { $rs = $rsn[0] }
+        else {
+            $w = @(FkWords $f.setting); $v = $w[0]; $base = ''; if ($w.Count -ge 2) { $base = $w[1] }
+            if (FkOeq $v $adp[0]) { $rs = $rsn[1] }
+            elseif (-not (FkIn $v $adp)) { $rs = $rsn[2] }
+            else {
+                $plat = $v; $trail += ' ' + $stp[1]
+                if ((FkCall $f 'git-remote') -ne 'ok' -or (FkNout $f 'git-remote') -lt 1) { $rs = $rsn[2] }
+                else {
+                    $u = FkUrl (FkTrim $f.outs['git-remote'][0])
+                    if (FkOeq $plat $adp[1]) { if (-not ((FkOeq $u.h 'github.com') -or (FkListed $f 'gh-auth-status' $u.h))) { $rs = $rsn[2] } }
+                    elseif (FkOeq $plat $adp[2]) {
+                        if ($base -eq '') { if ((FkOeq $u.scheme 'http') -or (FkOeq $u.scheme 'https')) { $base = $u.scheme + '://' + $u.hp } else { $rs = $rsn[2] } }
+                        if ($rs -eq '') {
+                            $cs = FkCall $f 'gl-version'
+                            if (-not (FkOeq $f.token 'set')) { $rs = $rsn[3] }
+                            elseif ($cs -eq 'missing') { $rs = 'missing-call' }
+                            elseif ($cs -eq 'fail') { $rs = $rsn[5] }
+                            else {
+                                $code = FkLast $f 'gl-version'; $body = FkBody $f 'gl-version'
+                                if (FkOeq $code '200') { if ($body.IndexOf('"version":"', [System.StringComparison]::Ordinal) -ge 0) { $ver = FkJstr $body 'version' } else { $rs = $rsn[2] } }
+                                elseif (FkOeq $code '401') { $rs = $rsn[3] }
+                                elseif ([regex]::IsMatch($code, '^5[0-9][0-9]$')) { $rs = $rsn[5] }
+                                else { $rs = $rsn[2] }
+                            }
+                        }
+                    }
+                    else { $rs = $rsn[2] }
+                }
+                if ($rs -eq '') {
+                    $trail += ' ' + $stp[2]
+                    if (FkOeq $plat $adp[1]) {
+                        $cs = FkCall $f 'gh-version'
+                        if ($cs -eq 'fail') { $rs = $rsn[5] }
+                        elseif ($cs -eq 'ok') {
+                            $cs = FkCall $f 'gh-auth-status'
+                            if ($cs -eq 'fail') { $rs = $rsn[3] }
+                            elseif ($cs -eq 'ok') { $cs = FkCall $f 'gh-repo-view'; if ($cs -eq 'fail') { $rs = $rsn[4] } }
+                        }
+                        if ($cs -eq 'missing') { $rs = 'missing-call' }
+                    } else {
+                        $vv = $ver.Split([char]'.'); $v1 = FkLead $vv[0]; $v2 = 0; if ($vv.Count -ge 2) { $v2 = FkLead $vv[1] }
+                        if ($v1 -lt 14 -or ($v1 -eq 14 -and $v2 -lt 9)) { $rs = $rsn[2] }
+                        else {
+                            $cs = FkCall $f 'gl-project'
+                            if ($cs -eq 'missing') { $rs = 'missing-call' }
+                            elseif ($cs -eq 'fail') { $rs = $rsn[5] }
+                            else {
+                                $code = FkLast $f 'gl-project'
+                                if (FkOeq $code '200') { $rs = '' }
+                                elseif (FkOeq $code '401') { $rs = $rsn[3] }
+                                elseif ((FkOeq $code '403') -or (FkOeq $code '404')) { $rs = $rsn[4] }
+                                elseif ([regex]::IsMatch($code, '^5[0-9][0-9]$')) { $rs = $rsn[5] }
+                                else { $rs = $rsn[2] }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if ($rs -ne '') { $trail += ' ' + $stp[3]; $plat = $adp[0] }
+        $rso = $rs; if ($rso -eq '') { $rso = '-' }
+        $T = @($trail -split ' ')
+        $concl = $T[$T.Count - 1]
+        if ((FkOeq $T[$T.Count - 1] $stp[3]) -and $T.Count -ge 2) { $concl += ' ' + $T[$T.Count - 2] }
+        if ($rs -ne '') { $concl += ' ' + $rs }
+        return @{ got = ($plat + ' / ' + $trail + ' / ' + $rso); want = ($f.wad + ' / ' + $f.wtr + ' / ' + $f.wre); concl = $concl; created = '-'; lkeys = '-' }
+    }
+    function FkConvert($f, $cvn) {
+        # Conversion per the "conversion" subsection: targets (ms-min-mark only), pairing (list heads + pointer view),
+        # preconditions (with the connected-repo exception), stop order = declaration order, plan, attach list.
+        $doc = FkDict; $ptr = FkDict; $cep = FkDict; $isT = FkDict
+        $since = -1; $maxc = 0; $tg = New-Object System.Collections.Generic.List[string]
+        foreach ($le in $f.le) {
+            $w = @(FkWords $le); $k = $w[0]; $p = [regex]::Replace($w[2], '^pointer=#?', ''); $doc[$k] = FkTokRest $le 3
+            if (FkOeq $w[1] 'open') { [void]$tg.Add($k); $isT[$k] = 1; if ($p -ne '-') { $ptr[$k] = $p } }
+        }
+        foreach ($lc in $f.lc) {
+            $w = @(FkWords $lc); $k = $w[0]; $doc[$k] = FkTokRest $lc 4; $n = FkKnum $k; if ($n -gt $maxc) { $maxc = $n }
+            if ((FkOeq $w[1] 'released') -and ($since -lt 0 -or $n -lt $since)) { $since = $n }
+        }
+        $floor = $since; if ($floor -lt 0) { $floor = 0 }
+        foreach ($lc in $f.lc) {
+            $w = @(FkWords $lc); $k = $w[0]; $n = FkKnum $k
+            if (-not (FkOeq $w[1] 'released') -and $n -ge $floor) {
+                [void]$tg.Add($k); $isT[$k] = 1; $cep[$k] = [regex]::Replace($w[2], '^epic=', ''); $p = [regex]::Replace($w[3], '^pointer=#?', ''); if ($p -ne '-') { $ptr[$k] = $p }
+            }
+        }
+        $tgt = @((FkSortKeys $tg) -split ' ' | Where-Object { $_ -ne '' })
+        $sw = @(FkWords $f.setting); $connected = FkOeq $sw[0] $f.adapter
+        $hc = FkDict; $hn = FkDict; $ht = FkDict; $hs = FkDict; $lk = New-Object System.Collections.Generic.List[string]
+        foreach ($c in @('list-epic', 'list-cycle')) {
+            if (-not $f.ex.ContainsKey($c)) { continue }
+            $s = FkAll $f $c
+            while (($i = $s.IndexOf([char]'{')) -ge 0) {
+                $s = $s.Substring($i + 1); $j = $s.IndexOf([char]'}'); if ($j -lt 0) { break }
+                $ob = $s.Substring(0, $j); $s = $s.Substring($j + 1)
+                $num = FkJnum $ob 'number'; $ti = FkJstr $ob 'title'; $hd = FkHead $ti
+                if ($hd -eq '') { continue }
+                $hk = $hd + '|' + $num; if ($hs.ContainsKey($hk)) { continue }; $hs[$hk] = 1
+                if (-not $hc.ContainsKey($hd)) { $hc[$hd] = 0; $hn[$hd] = $num; $ht[$hd] = New-Object System.Collections.Generic.List[string]; [void]$lk.Add($hd) }
+                $hc[$hd] = [int]$hc[$hd] + 1; [void]$ht[$hd].Add($ti)
+            }
+        }
+        $lks = FkSortKeys $lk
+        $unp = New-Object System.Collections.Generic.List[string]; $tdf = New-Object System.Collections.Generic.List[string]
+        $dup = New-Object System.Collections.Generic.List[string]; $pb = New-Object System.Collections.Generic.List[string]; $pg = FkDict
+        foreach ($k in @($hc.Keys)) {
+            if (-not $doc.ContainsKey($k)) { if (-not ($connected -and $k.StartsWith('M', [System.StringComparison]::Ordinal) -and (FkKnum $k) -gt $maxc)) { [void]$unp.Add($k) } }
+            else { foreach ($t in $ht[$k]) { if (-not (FkOeq $t ([string]$doc[$k]))) { [void]$tdf.Add($k); break } } }
+            if ([int]$hc[$k] -ge 2) { [void]$dup.Add($k) }
+        }
+        foreach ($k in $tgt) {
+            if (-not $ptr.ContainsKey($k)) { continue }
+            $c = 'view-' + $ptr[$k]
+            if ((FkCall $f $c) -ne 'ok') { [void]$pb.Add($k); continue }
+            if (-not (FkOeq (FkHead (FkJstr (FkAll $f $c) 'title')) $k)) { [void]$pb.Add($k) } else { $pg[$k] = $ptr[$k] }
+        }
+        $stop = ''
+        if ($pb.Count -gt 0) { $stop = $cvn[5] + ' ' + (FkSortKeys $pb) }
+        elseif ($unp.Count -gt 0) { $stop = $cvn[2] + ' ' + (FkSortKeys $unp) }
+        elseif ($tdf.Count -gt 0) { $stop = $cvn[3] + ' ' + (FkSortKeys $tdf) }
+        elseif ($dup.Count -gt 0) { $stop = $cvn[4] + ' ' + (FkSortKeys $dup) }
+        $wa = $f.wattach
+        if (-not (FkOeq $f.wstop '-')) { $want = 'stop=' + $f.wstop } else { $want = 'stop=- plan=' + ($f.wplan -join ' ') + ' attach=' + $wa }
+        $lko = $lks; if ($lko -eq '') { $lko = '-' }
+        if ($stop -ne '') { return @{ got = ('stop=' + $stop); want = $want; concl = @($stop -split ' ')[0]; created = '-'; lkeys = $lko } }
+        $res = FkDict; $plan = New-Object System.Collections.Generic.List[string]; $made = New-Object System.Collections.Generic.List[string]; $cl = New-Object System.Collections.Generic.List[string]
+        foreach ($k in $tgt) {
+            if ($hc.ContainsKey($k) -or $pg.ContainsKey($k)) { $res[$k] = $cvn[1] } else { $res[$k] = $cvn[0] }
+            [void]$plan.Add($k + '=' + $res[$k])
+            if (FkOeq $res[$k] $cvn[0]) { [void]$made.Add($k) }
+            if (-not (FkIn $res[$k] $cl)) { [void]$cl.Add($res[$k]) }
+        }
+        $att = New-Object System.Collections.Generic.List[string]
+        foreach ($k in $tgt) {
+            if (-not $cep.ContainsKey($k) -or (FkOeq $cep[$k] '-')) { continue }
+            $e = [string]$cep[$k]; $eT = $isT.ContainsKey($e)
+            if (-not $eT -and -not $hc.ContainsKey($e)) { continue }
+            if ((FkOeq $res[$k] $cvn[0]) -or -not ($hc.ContainsKey($e) -or $pg.ContainsKey($e))) { [void]$att.Add($k + '>' + $e); continue }
+            if ($pg.ContainsKey($e)) { $enm = [string]$pg[$e] } else { $enm = [string]$hn[$e] }
+            if ($pg.ContainsKey($k)) { $cnm = [string]$pg[$k] } else { $cnm = [string]$hn[$k] }
+            if (-not (FkListed $f ('sub-issues-' + $enm) $cnm)) { [void]$att.Add($k + '>' + $e) }
+        }
+        $ato = $att -join ' '; if ($ato -eq '') { $ato = '-' }
+        $mo = $made -join ' '; if ($mo -eq '') { $mo = '-' }
+        return @{ got = ('stop=- plan=' + ($plan -join ' ') + ' attach=' + $ato); want = $want; concl = ($cl -join ' '); created = $mo; lkeys = $lko }
+    }
+    function FkTable([string]$dir, [string]$trk = '') {
+        # <dir> [fragment] -> one object per fixture: Name / Kind / Got / Want / Concl / Created / LKeys / After.
+        $t = RdTrk $trk
+        $nStp = @(DnNames $TDS_KEY $t); $nRsn = @(DnNames $TLR_KEY $t); $nAdp = @(DnNames $ADP_KEY $t); $nCvn = @(DnNames $TCR_KEY $t)
+        $rows = New-Object System.Collections.Generic.List[object]
+        foreach ($p in @(FkFiles $dir)) {
+            $f = FkParse $p
+            $r = @{ got = 'bad-kind'; want = '-'; concl = '-'; created = '-'; lkeys = '-' }
+            if (FkOeq $f.kind 'detect') { $r = FkDetect $f $nStp $nRsn $nAdp } elseif (FkOeq $f.kind 'convert') { $r = FkConvert $f $nCvn }
+            $cc = [string]$r.concl; if ($cc -eq '') { $cc = '-' }
+            [void]$rows.Add([pscustomobject]@{ Name = [System.IO.Path]::GetFileNameWithoutExtension($p); Kind = $f.kind; Got = [string]$r.got; Want = [string]$r.want; Concl = $cc; Created = [string]$r.created; LKeys = [string]$r.lkeys; After = $f.after })
+        }
+        return ,$rows
+    }
+    function FkSum($rows, [string]$mode, [string]$kind = '', [string]$names = '') {
+        # <rows> <mis|uncov|idem|pairs> [kind] [names] -> hit names joined by one space (`none` when empty), or for pairs "{after pairs} {fixtures with list heads}".
+        $out = New-Object System.Collections.Generic.List[string]
+        if ($mode -eq 'mis') { foreach ($r in $rows) { if ((FkOeq $r.Kind $kind) -and -not (FkOeq $r.Got $r.Want)) { [void]$out.Add($r.Name) } } }
+        elseif ($mode -eq 'uncov') {
+            $seen = OrdSet @()
+            foreach ($r in $rows) { if (FkOeq $r.Kind $kind) { foreach ($x in @(FkWords $r.Concl)) { [void]$seen.Add($x) } } }
+            foreach ($n in @(FkWords $names)) { if (-not $seen.Contains($n)) { [void]$out.Add($n) } }
+        }
+        elseif ($mode -eq 'idem') {
+            foreach ($r in $rows) {
+                if ($r.After -eq '-' -or $r.After -eq '') { continue }
+                $j = $null; foreach ($q in $rows) { if (FkOeq $q.Name $r.After) { $j = $q; break } }
+                if ($null -eq $j) { [void]$out.Add($r.Name); continue }
+                $before = OrdSet @(@(FkWords $r.LKeys) | Where-Object { $_ -ne '-' })
+                $aft = OrdSet @(@(FkWords $j.LKeys) | Where-Object { $_ -ne '-' })
+                $made = OrdSet @(@(FkWords $r.Created) | Where-Object { $_ -ne '-' })
+                $bad = $false
+                foreach ($x in $aft) { if (-not $before.Contains($x) -and -not $made.Contains($x)) { $bad = $true } }
+                foreach ($x in $made) { if (-not $aft.Contains($x) -or $before.Contains($x)) { $bad = $true } }
+                if ($bad) { [void]$out.Add($r.Name) }
+            }
+        }
+        elseif ($mode -eq 'pairs') {
+            $p = 0; $h = 0
+            foreach ($r in $rows) { if ($r.After -ne '-' -and $r.After -ne '') { $p++ }; if ($r.LKeys -ne '-') { $h++ } }
+            return ([string]$p + ' ' + [string]$h)
+        }
+        if ($out.Count -eq 0) { return 'none' }
+        return ($out -join ' ')
+    }
+    function FkCount([string]$s) { if (FkOeq $s 'none') { return 0 }; return @(FkWords $s).Count }
+    function FkPc([string]$dir, [string]$trk = '') {
+        # <dir> [fragment] -> ok (the directory exists, at least one detect and one convert fixture, the four name declarations are not empty) / no.
+        if ($dir -eq '' -or -not (Test-Path -LiteralPath $dir -PathType Container)) { return 'no' }
+        $t = RdTrk $trk
+        $nd = 0; $nc = 0
+        foreach ($p in @(FkFiles $dir)) {
+            $l1 = [string](@([System.IO.File]::ReadAllLines($p)) | Select-Object -First 1)
+            if (FkOeq $l1 'kind: detect') { $nd++ } elseif (FkOeq $l1 'kind: convert') { $nc++ }
+        }
+        foreach ($k in @($TDS_KEY, $TLR_KEY, $ADP_KEY, $TCR_KEY)) { if (@(DnNames $k $t).Count -eq 0) { $nd = 0 } }
+        if ($nd -gt 0 -and $nc -gt 0) { return 'ok' } else { return 'no' }
+    }
+    function FkHygiene([string]$dir) {
+        # <dir> -> fixtures breaking hygiene (first line is not a kind line / not exactly one origin line / origin neither `synthetic` nor a
+        #    repo file / a byte outside tab and printable ASCII / a run of six or more digits / token, node-ID or avatar shapes), `none` when clean.
+        $latin = [System.Text.Encoding]::GetEncoding(28591)
+        $out = New-Object System.Collections.Generic.List[string]
+        foreach ($p in @(FkFiles $dir)) {
+            $lines = @($latin.GetString([System.IO.File]::ReadAllBytes($p)) -split "`n")
+            if ($lines.Count -gt 0 -and $lines[$lines.Count - 1] -eq '') { $lines = @($lines | Select-Object -First ($lines.Count - 1)) }
+            $bad = $false; $norig = 0
+            if ($lines.Count -eq 0) { $bad = $true }
+            for ($i = 0; $i -lt $lines.Count; $i++) {
+                $s = $lines[$i]; if ($s.EndsWith("`r", [System.StringComparison]::Ordinal)) { $s = $s.Substring(0, $s.Length - 1) }
+                if ($i -eq 0 -and -not ((FkOeq $s 'kind: detect') -or (FkOeq $s 'kind: convert'))) { $bad = $true }
+                if ([regex]::IsMatch($s, '[^\t -~]')) { $bad = $true }
+                if ([regex]::IsMatch($s, '[0-9]{6}')) { $bad = $true }
+                if ([regex]::IsMatch($s, 'gh[pousr]_[A-Za-z0-9]|github_pat_|glpat-|node_id|avatars[.]githubusercontent|runners_token')) { $bad = $true }
+                if ($s.StartsWith('origin: ', [System.StringComparison]::Ordinal)) {
+                    $norig++; $v = $s.Substring(8)
+                    if (-not (FkOeq $v 'synthetic')) {
+                        $op = Join-Path $ROOT $v
+                        if ($v.StartsWith('/', [System.StringComparison]::Ordinal) -or $v.IndexOf('..', [System.StringComparison]::Ordinal) -ge 0 -or -not (Test-Path -LiteralPath $op -PathType Leaf) -or (Get-Item -LiteralPath $op).Length -eq 0) { $bad = $true }
+                    }
+                }
+            }
+            if ($bad -or $norig -ne 1) { [void]$out.Add([System.IO.Path]::GetFileName($p)) }
+        }
+        if ($out.Count -eq 0) { return 'none' }
+        return ($out -join ' ')
+    }
+    function FkWriteLines([string]$path, $lines) {
+        [System.IO.File]::WriteAllText($path, ((@($lines) -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    }
+    function FkCopy([string]$src, [string]$dst) {
+        # <src dir> <dst dir> -> copies the fixtures and the README into a fresh directory.
+        if (Test-Path -LiteralPath $dst) { Remove-Item -Recurse -Force -LiteralPath $dst }
+        New-Item -ItemType Directory -Force -Path $dst | Out-Null
+        if ($src -eq '') { return }
+        foreach ($p in @(FkFiles $src)) { Copy-Item -LiteralPath $p -Destination $dst }
+        $rm = Join-Path $src 'README.md'; if (Test-Path -LiteralPath $rm) { Copy-Item -LiteralPath $rm -Destination $dst }
+    }
+    function FkEdit([string]$path, [string]$head, [string]$new) {
+        # replaces the first line starting with the head by the new line (appends it when there is none).
+        if ($path -eq '' -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { return }
+        $done = $false; $out = New-Object System.Collections.Generic.List[string]
+        foreach ($l in [System.IO.File]::ReadAllLines($path)) {
+            if (-not $done -and $l.StartsWith($head, [System.StringComparison]::Ordinal)) { [void]$out.Add($new); $done = $true } else { [void]$out.Add($l) }
+        }
+        if (-not $done) { [void]$out.Add($new) }
+        FkWriteLines $path $out
+    }
+    function FkPick([string]$dir, [string]$line, [string]$mode) {
+        # -> fixture paths that hold a line equal to the given one (first: only the first such fixture).
+        $out = New-Object System.Collections.Generic.List[string]
+        foreach ($p in @(FkFiles $dir)) {
+            foreach ($l in [System.IO.File]::ReadAllLines($p)) { if (FkOeq $l $line) { [void]$out.Add($p); break } }
+            if ($mode -eq 'first' -and $out.Count -gt 0) { break }
+        }
+        return @($out)
+    }
+    function FkWire([string]$key) {
+        # -> a fragment copy where the first name of that declaration becomes zzz-wired (wiring control).
+        $fx = Join-Path $sbx 'conv-trk-wire.md'
+        $o = [string](@(DnNames $key $CONV_TRK) | Select-Object -First 1)
+        $k = ([string][char]0x60) + $key + ([string][char]0x60)
+        $out = New-Object System.Collections.Generic.List[string]
+        foreach ($l in [System.IO.File]::ReadAllLines($CONV_TRK, [System.Text.Encoding]::UTF8)) {
+            $i = $l.IndexOf($k, [System.StringComparison]::Ordinal)
+            if ($i -ge 0 -and $o -ne '') {
+                $t = $l.Substring($i + $k.Length); $j = $t.IndexOf(' ' + $o, [System.StringComparison]::Ordinal)
+                if ($j -ge 0) { $l = $l.Substring(0, $i + $k.Length) + $t.Substring(0, $j + 1) + 'zzz-wired' + $t.Substring($j + 1 + $o.Length) }
+            }
+            [void]$out.Add($l)
+        }
+        FkWriteLines $fx $out
+        return $fx
+    }
+    function FkReadmeBad([string]$dir) {
+        # <dir> -> RcReadmeBad on that directory; 1 when the directory is empty (no declaration) -- RcReadmeBad with an empty argument
+        #    reads every record directory, so passing it through would be vacuous.
+        if ($dir -eq '') { return '1' }
+        return (RcReadmeBad $dir)
+    }
+    function CvStray([string]$skBase = '') {
+        # [root] -> backticked `cv-` tokens in the skill documents that are not names of `tracker-convert-results:` (same shape as DxStray).
+        $cs = OrdSet @(DnNames $TCR_KEY $CONV_TRK)
+        $bad = 0
+        foreach ($t in @(SkTokens 'cv-' $skBase)) { if ($t -ne '' -and -not $cs.Contains($t)) { $bad++ } }
+        return [string]$bad
+    }
+    $FK_DIR = FkDir
+    if (PartOn 'X') {
+    $fkReal = FkTable $FK_DIR
+    # (X9) extraction positive-control -- the declared directory exists, holds detect and convert fixtures, and the four name declarations are not empty.
+    Chk "X9: extraction positive-control - fixture dir, detect and convert fixtures, four name declarations non-empty" (FkPc $FK_DIR) 'ok'
+    # (X10) the fixture README names the fixture files one-to-one (RcReadmeBad pointed at that directory).
+    Chk "X10: main check - the fixture README names the same set as the fixture files" (FkReadmeBad $FK_DIR) '0'
+    # (X11) fixture hygiene -- kind first line, one origin line (synthetic or a repo file), ASCII, sanitized shapes.
+    Chk "X11: main check - every fixture keeps the kind line, one origin line, ASCII and the sanitized shapes" (FkHygiene $FK_DIR) 'none'
+    # (X12-X14) detection -- adapter / trail / reason per state equal the expectation; every declared step and reason concludes at least once.
+    Chk "X12: main check - per detect fixture the reference adapter, trail and reason equal the expectation" (FkSum $fkReal 'mis' 'detect') 'none'
+    Chk "X13: main check - every tracker-detect-steps step concludes in at least one detect fixture" (FkSum $fkReal 'uncov' 'detect' (@(DnNames $TDS_KEY $CONV_TRK) -join ' ')) 'none'
+    Chk "X14: main check - every tracker-local-reasons reason concludes in at least one detect fixture" (FkSum $fkReal 'uncov' 'detect' (@(DnNames $TLR_KEY $CONV_TRK) -join ' ')) 'none'
+    # (X15, X16) conversion -- plan / stop / attach per state equal the expectation; every declared result appears at least once.
+    Chk "X15: main check - per convert fixture the reference plan, stop reason and keys, and attach list equal the expectation" (FkSum $fkReal 'mis' 'convert') 'none'
+    Chk "X16: main check - every tracker-convert-results result appears in at least one convert fixture" (FkSum $fkReal 'uncov' 'convert' (@(DnNames $TCR_KEY $CONV_TRK) -join ' ')) 'none'
+    # (X17, X18) idempotence -- the keys the reference creates equal the keys newly present in the after state's lists; X18 is the positive-control.
+    Chk "X17: main check - the keys a first conversion creates equal the keys new in the after state's lists" (FkSum $fkReal 'idem') 'none'
+    $fkPr = @((FkSum $fkReal 'pairs') -split ' ')
+    Chk "X18: extraction positive-control - at least one after pair and at least one fixture with list heads" $(if ([int]$fkPr[0] -gt 0 -and [int]$fkPr[1] -gt 0) { 'ok' } else { 'no' }) 'ok'
+    # (X19) backticked `cv-` tokens in skill documents are declared result names.
+    Chk "X19: main check - every backticked cv- token in the skill documents is a tracker-convert-results name" (CvStray) '0'
+    # --- controls (control-reads-delta) -- change one copy and ask the verdict's response as a difference ---
+    $fkc20 = Join-Path $sbx 'fk-c20'; FkCopy $FK_DIR $fkc20
+    FkEdit ([string](@(FkPick $fkc20 'kind: detect' 'first') | Select-Object -First 1)) 'expect-trail:' 'expect-trail: zz-flipped'
+    Chk "X20: control - a copy with one detect expectation flipped has one more detect mismatch" ([string]((FkCount (FkSum (FkTable $fkc20) 'mis' 'detect')) - (FkCount (FkSum $fkReal 'mis' 'detect')))) '1'
+    $fkc21 = Join-Path $sbx 'fk-c21'; FkCopy $FK_DIR $fkc21
+    FkEdit ([string](@(FkPick $fkc21 'kind: convert' 'first') | Select-Object -First 1)) 'expect-stop:' 'expect-stop: zz-flipped'
+    Chk "X21: control - a copy with one convert expectation flipped has one more convert mismatch" ([string]((FkCount (FkSum (FkTable $fkc21) 'mis' 'convert')) - (FkCount (FkSum $fkReal 'mis' 'convert')))) '1'
+    $fkc22 = Join-Path $sbx 'fk-c22'; FkCopy $FK_DIR $fkc22
+    $fkR = @(DnNames $TLR_KEY $CONV_TRK); $fkLast = [string]$fkR[$fkR.Count - 1]
+    foreach ($p in @(FkPick $fkc22 ('expect-reason: ' + $fkLast) 'all')) { Remove-Item -Force -LiteralPath $p }
+    Chk "X22: control - a copy without the fixtures ending in the last reason has one more unconcluded reason" ([string]((FkCount (FkSum (FkTable $fkc22) 'uncov' 'detect' ($fkR -join ' '))) - (FkCount (FkSum $fkReal 'uncov' 'detect' ($fkR -join ' '))))) '1'
+    $fkc23 = Join-Path $sbx 'fk-c23'; FkCopy $FK_DIR $fkc23
+    $fk23 = ''
+    foreach ($p in @(FkFiles $fkc23)) { foreach ($l in [System.IO.File]::ReadAllLines($p)) { if ($l.StartsWith('after: ', [System.StringComparison]::Ordinal) -and -not (FkOeq $l 'after: -')) { $fk23 = $p; break } }; if ($fk23 -ne '') { break } }
+    if ($fk23 -ne '') { [System.IO.File]::AppendAllText($fk23, "local-epic: E9 open pointer=- E9 - An extra epic`n") }
+    Chk "X23: control - a copy adding one target epic to the first after-pair fixture has one more idempotence mismatch" ([string]((FkCount (FkSum (FkTable $fkc23) 'idem')) - (FkCount (FkSum $fkReal 'idem')))) '1'
+    # (X24-X26) wiring controls -- a fragment copy with the first declared name renamed changes the conclusions, so mismatches rise.
+    Chk "X24: control - a fragment copy renaming the first tracker-convert-results name raises convert mismatches" $(if ((FkCount (FkSum (FkTable $FK_DIR (FkWire $TCR_KEY)) 'mis' 'convert')) -gt (FkCount (FkSum $fkReal 'mis' 'convert'))) { 'up' } else { 'same' }) 'up'
+    Chk "X25: control - a fragment copy renaming the first tracker-detect-steps name raises detect mismatches" $(if ((FkCount (FkSum (FkTable $FK_DIR (FkWire $TDS_KEY)) 'mis' 'detect')) -gt (FkCount (FkSum $fkReal 'mis' 'detect'))) { 'up' } else { 'same' }) 'up'
+    Chk "X26: control - a fragment copy renaming the first tracker-local-reasons name raises detect mismatches" $(if ((FkCount (FkSum (FkTable $FK_DIR (FkWire $TLR_KEY)) 'mis' 'detect')) -gt (FkCount (FkSum $fkReal 'mis' 'detect'))) { 'up' } else { 'same' }) 'up'
+    # (X27) control -- with the tracker-fake-dir declaration line removed the directory is not found and the positive-control is no (real: ok).
+    $fkNoFake = Join-Path $sbx 'conv-trk-nofake.md'
+    $fkBt = ([string][char]0x60) + $TFD_KEY + ([string][char]0x60)
+    FkWriteLines $fkNoFake @([System.IO.File]::ReadAllLines($CONV_TRK, [System.Text.Encoding]::UTF8) | Where-Object { $_.IndexOf($fkBt, [System.StringComparison]::Ordinal) -lt 0 })
+    Chk "X27: control - a fragment copy without the tracker-fake-dir declaration makes the fixture positive-control no" ((FkPc (FkDir $fkNoFake) $fkNoFake) + '|' + (FkPc $FK_DIR)) 'no|ok'
+    # (X28) control -- a skill copy holding one undeclared cv- token raises X19 by one.
+    $fkSk = Join-Path $sbx 'fk-sk'
+    if (Test-Path -LiteralPath $fkSk) { Remove-Item -Recurse -Force -LiteralPath $fkSk }
+    New-Item -ItemType Directory -Force -Path $fkSk | Out-Null
+    Copy-Item -Recurse -LiteralPath (Join-Path $ROOT 'skills') -Destination $fkSk
+    [System.IO.File]::AppendAllText((Join-Path (Join-Path (Join-Path $fkSk 'skills') 'convert') 'SKILL.md'), ([string][char]0x60) + 'cv-zz-fixture' + ([string][char]0x60) + "`n")
+    Chk "X28: control - a skill copy with an undeclared cv- token has one more stray token" ([string]([int](CvStray $fkSk) - [int](CvStray))) '1'
+    # (X29) control -- a copy adding two fixtures (one non-ASCII byte, one six-digit run) has two more hygiene breaks.
+    $fkc29 = Join-Path $sbx 'fk-c29'; FkCopy $FK_DIR $fkc29
+    [System.IO.File]::WriteAllBytes((Join-Path $fkc29 'zz-nonascii.txt'), [byte[]](@([System.Text.Encoding]::ASCII.GetBytes("kind: detect`norigin: synthetic`nsetting: caf")) + @(0xC3, 0xA9, 0x0A)))
+    FkWriteLines (Join-Path $fkc29 'zz-digits.txt') @('kind: detect', 'origin: synthetic', 'setting: 1234567')
+    Chk "X29: control - a copy adding a non-ASCII and a six-digit fixture has two more hygiene breaks" ([string]((FkCount (FkHygiene $fkc29)) - (FkCount (FkHygiene $FK_DIR)))) '2'
+    # (X30) control -- a copy adding one fixture missing from the README raises X10 by one.
+    $fkc30 = Join-Path $sbx 'fk-c30'; FkCopy $FK_DIR $fkc30
+    FkWriteLines (Join-Path $fkc30 'zz-extra.txt') @('kind: detect', 'origin: synthetic', 'setting: -')
+    Chk "X30: control - a copy adding a fixture missing from the README has one more README mismatch" ([string]([int](FkReadmeBad $fkc30) - [int](FkReadmeBad $FK_DIR))) '1'
     }
 
     # --- DECLARATION VERDICT REGISTRY CASE ROWS (M86) -- the definitions live in the shared-helper block at the top -------------

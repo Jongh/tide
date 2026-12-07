@@ -1,0 +1,9 @@
+kind: detect
+origin: synthetic
+setting: gitlab
+token: empty
+call: git-remote exit=0
+out: http://gitlab.example:7000/placeholder1/project.git
+expect-adapter: local
+expect-trail: td-explicit td-remote td-local
+expect-reason: tl-unauth

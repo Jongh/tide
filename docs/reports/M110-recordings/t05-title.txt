@@ -1,0 +1,18 @@
+==== M110-T05 title passing (rf-143) -- 2026-12-07, Git Bash, gh on the private probe repo
+title file (UTF-8, no trailing newline): M999 — title with `backtick` and $HOME and "quote" probe
+
+$ gh api repos/OWNER/REPO/issues -F title=@title.txt -F body=@body.txt -f 'labels[]=documentation' --jq '.number'
+  -> exit 0 | out '18'
+$ gh issue view 18 -R OWNER/REPO --json title,labels,body
+  -> exit 0 | out '{"body":"body line\n","labels":[{"id":"LA_PLACEHOLDER","name":"documentation","description":"Improvements or additions to documentation","color":"0075ca"}],"title":"M999 — title with `backtick` and $HOME and \"quote\" probe"}'
+compare(read title, title file) -> SAME
+
+control -- old form, title in double quotes on the command line:
+$ gh issue create -R OWNER/REPO --title "M998 — title with `backtick` and $HOME and \"quote\" probe" --label documentation --body-file body.txt
+  -> stderr 'bash: line 1: backtick: command not found' | exit 0 | out 'https://github.com/OWNER/REPO/issues/19'
+$ gh issue view 19 -R OWNER/REPO --json title
+  -> exit 0 | read title (ascii-escaped) 'M998 — title with  and HOMEPATH and "quote" probe'
+  -> the backtick span became an empty command substitution and $HOME expanded to the home path (replaced here by HOMEPATH)
+
+$ gh issue close 18 -R OWNER/REPO ; gh issue close 19 -R OWNER/REPO
+  -> both closed (not deleted). Neither issue carried a tide: label.

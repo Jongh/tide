@@ -1,0 +1,6 @@
+kind: detect
+origin: synthetic
+setting: -
+expect-adapter: local
+expect-trail: td-explicit td-local
+expect-reason: tl-unset

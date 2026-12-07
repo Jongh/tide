@@ -22,7 +22,7 @@ M21 **오케스트레이션 발견성**의 **결정적 핵심**과, 그와 같�
 > 선언 줄 **위**에 같은 토큰이 든 줄이 있으면 추출이 그 줄로 가고 `F36`(M93 전 `F1b`)·`F18`이 0을 낸다(M64-T03
 > 구현 중 실측으로 한 번 그렇게 붉었다). 선언 줄 **아래**의 산문은 무해하다.
 
-**현재 케이스 수 (cases: 1009)** — Part A 7 + Part B 14 + Part C 37 + Part D 20 + Part E 26 + Part F 186 + Part G 37 + Part H 18 + Part I 20 + Part J 6 + Part K 25 + Part L 13 + Part M 28 + Part N 63 + Part O 130 + Part P 47 + Part Q 5 + Part R 5 + Part S 73 + Part T 7 + Part U 7 + Part V 73 + Part W 162.
+**현재 케이스 수 (cases: 1039)** — Part A 7 + Part B 14 + Part C 37 + Part D 20 + Part E 26 + Part F 186 + Part G 37 + Part H 18 + Part I 20 + Part J 6 + Part K 25 + Part L 13 + Part M 28 + Part N 63 + Part O 130 + Part P 47 + Part Q 5 + Part R 5 + Part S 73 + Part T 7 + Part U 7 + Part V 73 + Part W 162 + Part X 30.
 `run.sh` @ **dash**(우분투 `/bin/sh`) · `run.sh` @ **bash**(Git Bash) · `run.ps1` @ **Windows
 PowerShell 5.1** · `run.ps1` @ **pwsh 7** — **네 실행 환경 모두** 같은 수, FAIL 0.
 "양 셸 동일"로만 적지 않는다. 두 축이 그 표현 뒤에 숨어 있었다: ⑴ `.ps1`은 **런타임에 따라** 다르게
@@ -2482,6 +2482,46 @@ Part W 합계 **162**.
 > ⑹ **굵은 나열을 두 줄로 쪼갠 것**도 묻지 않는다 — 한 줄이 표지를 **전부** 담으면 `W25`가 걸러내지만,
 > 둘로 쪼개 각 줄이 일부만 담으면 지나간다. 술어를 세 라운드에 걸쳐 좁혀 온 자리의 **현재 잔여**이며,
 > 규약이 같은 경계를 자기 절 안에 적는다.
+
+### Part X — 트래커 가짜 어댑터: 녹화 응답으로 판별 · 변환의 참조 구현을 문다 (M110, sh·ps1 동일, 30 케이스)
+
+**하니스가 실제 트래커에 닿지 않고 트래커 계약을 문다.** 계약은 `docs/conventions-tracker.md`의 "가짜 어댑터" 절이다 — 실행 단위는 두 러너 안의 참조 구현이고(사용자 결정 2026-12-07),
+스킬은 바뀌지 않는다. 픽스처의 자리는 그 절의 `tracker-fake-dir:` 선언이 든 디렉터리이고, 꼴(열쇠 · 호출 이름)과 상태마다의 원천 · 기대 · 정제 표는 그 디렉터리의 `README.md`가 단일 원본이다.
+참조 구현은 `run.sh`의 awk 프로그램 하나(`FK_AWK`)와 `run.ps1`의 `FkDetect` · `FkConvert`다. 갈래 · 사유 · 어댑터 · 결론의 이름은 선언(`tracker-detect-steps:` · `tracker-local-reasons:` · `tracker-adapters:` · `tracker-convert-results:`)에서 읽어 **자리 차례로** 쓴다 —
+러너에 이름 목록이 없다. 그래서 선언의 이름을 바꾸면 결론이 따라 바뀌고 픽스처의 기대(이름으로 적었다)와 갈려 붉다(`X24`~`X26`이 그 배선을 묻는다).
+
+**상태 목록** — 판별: `d-unset` · `d-forced` · `d-bad-value` · `d-gh-ok` · `d-gh-no-origin` · `d-gh-wrong-host` · `d-gh-listed-host` · `d-gh-no-gh` · `d-gh-unauth` · `d-gh-denied` · `d-gl-ok` · `d-gl-ssh-base` · `d-gl-ssh-nobase` ·
+`d-gl-no-token` · `d-gl-401` · `d-gl-502` · `d-gl-unreachable` · `d-gl-200-html` · `d-gl-github-host` · `d-gl-old-version` · `d-gl-project-404` · `d-gl-project-403` · `d-gl-no-origin`.
+변환: `c-first`(빈 트래커 · 첫 변환) · `c-interrupted`(끊긴 트래커) · `c-full`(모두 옮긴 트래커 · 다시 돌림) · `c-attach-missing` · `c-pointer-lag`(목록 지연을 한 줄이 메운다 — M109의 지연 교훈) · `c-pointer-bad` ·
+`c-unpaired`(로컬에 문서가 없는 키) · `c-title-diff`(같은 키 · 다른 제목) · `c-title-same` · `c-connected-beyond`(연결된 레포의 로컬 최대 초과 — 멈추지 않는다) · `c-unconnected-beyond` · `c-dup-head`(같은 머리 둘) · `c-stop-order`.
+
+**판별 절차 표의 칸과 참조 구현의 대응** — 표는 조각의 「판별 절차」(표지 `<!-- tracker-detect-table -->`)다. 결론은 어댑터 · 거친 갈래의 차례(`trail`) · 사유 셋이다.
+
+| 표의 칸 | 참조 구현(`FK_AWK`의 `detect()` · `FkDetect`) |
+|---|---|
+| `td-explicit` 확인하는 법 | 픽스처의 `setting` 줄. `-`면 첫 사유(`tl-unset`) · 첫 낱말이 첫 어댑터(`local`)면 둘째 사유(`tl-forced`) · 어댑터 이름이 아니면 셋째 사유(`tl-unsupported`). `gitlab`이면 둘째 낱말이 기준 URL |
+| `td-remote` 확인하는 법 · `github` | `git-remote` 호출이 0이 아니거나 출력이 없으면 `tl-unsupported`. 호스트가 `github.com`이거나 `gh-auth-status` 출력의 한 줄(앞뒤 공백을 벗긴)과 같으면 통과, 아니면 `tl-unsupported` |
+| `td-remote` 확인하는 법 · `gitlab` | 기준 URL이 없으면 `origin`이 `http` · `https`일 때 스킴 · 호스트 · 포트, SSH · SCP 꼴이면 `tl-unsupported`. 토큰이 `set`이 아니면 `tl-unauth`(부르지 않는다). `gl-version` 종료 코드가 0이 아니면 `tl-no-response`. 마지막 줄(응답 코드)이 200이고 본문에 `version` 필드가 있으면 통과 · 200에 필드가 없으면 `tl-unsupported` · 401이면 `tl-unauth` · 5xx면 `tl-no-response` · 그 밖은 `tl-unsupported` |
+| `td-reach` 확인하는 법 · `github` | `gh-version` · `gh-auth-status` · `gh-repo-view`를 차례로 — 처음 실패한 것이 `tl-no-response` · `tl-unauth` · `tl-denied`. 다 통과하면 `github` |
+| `td-reach` 확인하는 법 · `gitlab` | `version`의 첫 두 마디가 14.9 미만이면 `tl-unsupported`. `gl-project` 종료 코드가 0이 아니면 `tl-no-response` · 200이면 `gitlab` · 401이면 `tl-unauth` · 403 · 404면 `tl-denied` · 5xx면 `tl-no-response` · 그 밖은 `tl-unsupported` |
+| `td-local` | 사유가 섰으면 `trail` 끝에 `td-local`을 더하고 어댑터는 `local` |
+
+표가 조건을 적지 않은 칸 셋은 구현이 정했다 — `td-reach`의 `gitlab` 401(표는 `tl-unauth`를 조건 없이 든다) · 그 자리의 5xx와 그 밖의 코드(`td-remote`의 `/version`과 같은 꼴로 읽었다) · `gh repo view` 실패의 사유(종료 코드로는 「응답 없음」을 가르지 못해 늘 `tl-denied`).
+변환은 「변환」 소절의 문장을 차례대로 옮겼다 — 옮길 대상(열린 에픽 · 표지 도입 번호 이상의 미릴리즈 사이클 — 도입 번호는 `ms-min-mark`만, 표지가 하나도 없으면 전부) · 짝(라벨 목록의 제목 머리 · 옮긴 로컬 문서의 한 줄을 `view-{번호}`로 읽은 머리) ·
+전제 검사(연결 설정이 그 어댑터를 적은 레포에서만 로컬 최대보다 큰 사이클 키를 뺀다) · 멈춤 넷의 차례(`cv-pointer-bad` · `cv-unpaired` · `cv-title-diff` · `cv-dup-head` — 앞의 것으로 멈추고 키를 번호 차례로 · 같은 머리는 번호가 다른 이슈로 센다) · 계획(`cv-create` · `cv-exists`) ·
+매달기(이번에 만드는 사이클 · 에픽은 매단다 · 둘 다 있으면 `sub-issues-{에픽 번호}` 출력에 사이클 번호가 없을 때만 · 매달 에픽 이슈가 없고 옮기지도 않는 에픽이면 매달지 않는다).
+
+**검증**: 등록표 행 `X1`~`X8`(`tracker-fake-dir:`의 줄 수 · 꼬리 금지 구분자, `tracker-convert-results:`의 줄 수 · 꼬리 금지 구분자 · 이름 유일 · 정의 하나 · 고아 정의 0 · 정의 차례) +
+`X9`(추출 positive-control — 선언이 가리킨 디렉터리 · 판별과 변환 픽스처 · 이름 선언 넷) · `X10`(픽스처 README의 이름 대응 — `rc_readme_bad` · `RcReadmeBad`를 그 디렉터리에 건다) · `X11`(픽스처 위생 — kind 첫 줄 · origin 한 줄과 그 실재 · ASCII · 정제 꼴) +
+`X12`~`X14`(판별 — 상태마다 기대와 같음 · 갈래 덮음 · 사유 덮음) · `X15` · `X16`(변환 — 상태마다 기대와 같음 · 결론 덮음) · `X17`(멱등 — `after` 줄이 든 픽스처마다 만든 키 집합 = 뒤 상태의 목록에 새로 생긴 키 집합) · `X18`(그 짝과 목록 읽기의 positive-control) ·
+`X19`(스킬 문서의 백틱 `cv-` 토큰이 선언된 이름) + 통제 `X20`~`X30`(기대 하나를 뒤집은 사본 · 마지막 사유의 픽스처를 지운 사본 · `after` 짝에 옮길 에픽을 더한 사본 · 선언의 첫 이름을 바꾼 조각 사본 셋 ·
+`tracker-fake-dir:` 선언을 지운 조각 사본 · 선언 밖 `cv-` 토큰을 더한 스킬 사본 · 위생을 어긴 픽스처 둘을 더한 사본 · README에 없는 픽스처를 더한 사본 — 배선 셋은 「는다」, 나머지는 차이로 묻는다 · `control-reads-delta`).
+덮음(`X13` · `X14` · `X16`)의 「결론이 된다」는 — 판별은 `trail`의 마지막 갈래와, 그것이 `td-local`이면 그 앞의 갈래(사유를 낸 갈래)와 사유다. 변환은 멈춤 이름 또는 계획의 결론 이름이다. 덮음은 참조 구현이 **낸** 결론에서 센다(기대 줄이 아니다).
+
+> **묻지 않는 것(정직 고지)** — ⑴ 스킬이 이 표대로 도는가(실측의 자리다 — 계약의 「묻지 않는 것」). ⑵ 녹화한 날 뒤에 트래커 응답의 꼴이 바뀌었는가 · 라벨 목록 지연 같은 시간 의존 동작(`rf-142`) ·
+> 쓰기 명령이 실제로 그렇게 쓰는가 · 이슈 본문의 구획(`rd-`)과 유입 선별. ⑶ 선언의 이름은 그대로 두고 조건만 바꾼 조각 편집 — 참조 구현은 조각의 문장을 옮긴 것이라 하니스가 옛 규칙을 묻는다(계약이 같은 경계를 적는다).
+> ⑷ 선언 안 이름의 **자리를 맞바꾼** 편집 — 자리 차례로 읽으므로 뜻이 맞바뀌고, 픽스처의 기대가 이름으로 적혀 있어 붉지만 그것은 덮음이 아니라 기대 불일치로 드러난다. ⑸ 버전 하한 14.9는 산문의 값이라 러너의 상수다(선언이 아니다).
+> ⑹ 표지 도입 번호의 `ms-own-decl` · `ms-first-mark` 갈래(계약이 범위 밖으로 둔다). ⑺ 두 러너의 구현이 픽스처 밖의 입력에서 같은가 — 같은 픽스처에서 같은 결론을 내는지만 묻는다.
 
 ## 실행
 

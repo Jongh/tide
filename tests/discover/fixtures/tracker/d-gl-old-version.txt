@@ -1,0 +1,12 @@
+kind: detect
+origin: synthetic
+setting: gitlab
+token: set
+call: git-remote exit=0
+out: http://gitlab.example:7000/placeholder1/project.git
+call: gl-version exit=0
+out: {"version":"14.8.6-ee","revision":"ec11aba56f1"}
+out: 200
+expect-adapter: local
+expect-trail: td-explicit td-remote td-reach td-local
+expect-reason: tl-unsupported

@@ -1,0 +1,87 @@
+# Case 2 -- /tide:convert (no argument) in the connected copy, following the installed skill text v2.71.0 step by step by hand (not a driver). Tracker: #17 'M109 — unrelated history with same number' confirmed in the label list (c2-setup.txt).
+
+# Step 1 adapter
+
+$ cat .tide/tracker; cat .tide/phase
+github
+idle
+[exit 0]
+
+# Step 2 detection: td-explicit github -> td-remote host -> td-reach
+
+$ git remote get-url origin | sed -E 's#^https?://([^/]+)/.*#\1#'
+github.com
+[exit 0]
+
+$ command -v gh >/dev/null && echo gh-present; gh --version | head -1; gh release --help >/dev/null 2>&1 && echo release-ok; gh pr --help >/dev/null 2>&1 && echo pr-ok; gh auth status >/dev/null 2>&1; echo auth-exit=$?
+gh-present
+gh version 2.94.0 (2026-06-10)
+release-ok
+pr-ok
+auth-exit=0
+[exit 0]
+
+$ gh repo view --json isPrivate --jq '.isPrivate'
+true
+[exit 0]
+
+# -> connected (github); write rows present. Step 3: record phase.
+
+$ printf 'convert\n' > .tide/phase && cat .tide/phase
+convert
+[exit 0]
+
+# Step 4 local targets (same as case 1, files unchanged)
+
+$ for f in docs/epics/E*.md; do printf '%s | %s\n' "$(basename $f .md)" "$(grep -m1 '^- status:' $f | tr -d '\r')"; done; grep -L '^- released:' $(ls docs/milestones/M*.md | awk -F'[M.]' '$(NF-1)+0>=70') | wc -l
+E1 | - status: open
+E2 | - status: open
+E3 | - status: open
+E4 | - status: open
+E5 | - status: open
+E7 | - status: open
+0
+[exit 0]
+
+# Step 5 pairing and precondition
+
+$ gh issue list --label tide:epic --state all --limit 1000 --json number,title,state
+[{"number":15,"state":"OPEN","title":"E7 — new local epic written after connecting"},{"number":11,"state":"OPEN","title":"E5 — 사이클 계획을 레포의 이슈 트래커에 두고, 닿지 않을 때만 로컬 문서로 둔다"},{"number":6,"state":"OPEN","title":"E4 — 검증을 줄이지 않고 검증에 드는 시간을 줄인다"},{"number":5,"state":"OPEN","title":"E3 — 남의 저장소에서 도는 tide"},{"number":4,"state":"OPEN","title":"E2 — 낡은 스킬·규약의 구조적 개선"},{"number":3,"state":"OPEN","title":"E1 — 세션을 넘어 흐름을 유지하는 장치"}]
+[exit 0]
+
+$ gh issue list --label tide:cycle --state all --limit 1000 --json number,title,state
+[{"number":17,"state":"OPEN","title":"M109 — unrelated history with same number"},{"number":14,"state":"OPEN","title":"M111 — 연결 뒤 트래커에서 만든 사이클"},{"number":13,"state":"OPEN","title":"M110 — draft cycle whose epic is closed"}]
+[exit 0]
+
+$ bash SCRATCH/사본/tools/check.sh .
+local-max=M109 connected=github
+#15 E7 title-equal -> pair (already exists)
+#11 E5 title-equal -> pair (already exists)
+#6 E4 title-equal -> pair (already exists)
+#5 E3 title-equal -> pair (already exists)
+#4 E2 title-equal -> pair (already exists)
+#3 E1 title-equal -> pair (already exists)
+#17 M109 title-differs -> STOP(2)
+   local: M109 — 로컬 계획을 GitHub 이슈로 옮기는 변환을 새 커맨드 `/tide:convert`로 세우고, 시험 레포에서 멱등을 잰다
+   issue: M109 — unrelated history with same number
+#14 M111 no-local-doc -> excluded (connected, > local max)
+#13 M110 no-local-doc -> excluded (connected, > local max)
+dup-heads=[] stop1=[] stop2=[M109]
+[exit 0]
+
+# Step 5 result: precondition (2) -- local doc exists for M109 and the issue title differs from its title line. The notice, emitted verbatim:
+트래커에 로컬 문서와 제목이 다른 사이클 · 에픽이 있어 변환하지 않고 멈춥니다: M109
+
+# Stopped before step 6: no plan shown, no approval asked, steps 7-8 not reached. Phase was recorded at step 3, so it is returned to idle.
+$ printf 'idle\n' > .tide/phase && cat .tide/phase; git status --porcelain; git diff --stat
+idle
+?? .tide/phase
+[exit 0]
+
+$ gh issue list --label tide:epic --state all --limit 1000 --json number --jq 'length'; gh issue list --label tide:cycle --state all --limit 1000 --json number --jq 'length'
+6
+3
+[exit 0]
+
+# Writes in this run: 0 tracker writes (only gh issue list / gh repo view / gh auth status), 0 local doc edits (git status shows only the untracked .tide/phase, now idle; no tracked file changed). Issue counts unchanged (epic 6, cycle 3).
+# Result: stopped before any write with the exact notice. Expected: same. MATCH.

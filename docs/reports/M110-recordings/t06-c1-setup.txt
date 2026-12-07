@@ -1,0 +1,50 @@
+# Case 1 setup: create a tide:cycle issue whose title equals the copy's M109 title line exactly. Title is written to a file and passed with gh api -F title=@file (no shell interpretation of backticks).
+
+$ head -1 docs/milestones/M109.md | tr -d '\r' | sed 's/^# //' > ../title-m109.txt; od -c ../title-m109.txt | tail -2; cat ../title-m109.txt
+1 251 261 353 223 261 354 235 204     354 236 260 353 213 244  \n
+1
+M109 — 로컬 계획을 GitHub 이슈로 옮기는 변환을 새 커맨드 `/tide:convert`로 세우고, 시험 레포에서 멱등을 잰다
+[exit 0]
+
+$ gh api repos/placeholder-user/시험레포/issues -F title=@../title-m109.txt -f 'labels[]=tide:cycle' -f body='M110-T06 probe: released cycle key on the tracker (case 1/2).' --jq '.number, .title'
+17
+M109 — 로컬 계획을 GitHub 이슈로 옮기는 변환을 새 커맨드 `/tide:convert`로 세우고, 시험 레포에서 멱등을 잰다
+[exit 0]
+
+# Poll: wait until the label list (the same command as the GitHub read row rd-cycle-latest) carries #17.
+
+$ gh issue list --label tide:cycle --state all --limit 1000 --json number,title,state
+[{"number":17,"state":"OPEN","title":"M109 — 로컬 계획을 GitHub 이슈로 옮기는 변환을 새 커맨드 `/tide:convert`로 세우고, 시험 레포에서 멱등을 잰다\n"},{"number":14,"state":"OPEN","title":"M111 — 연결 뒤 트래커에서 만든 사이클"},{"number":13,"state":"OPEN","title":"M110 — draft cycle whose epic is closed"}]
+[exit 0]
+
+$ gh issue view 17 --json number,title,state,labels --jq '.title' > ../title-issue17.txt; cmp ../title-m109.txt ../title-issue17.txt && echo SAME-BYTES
+cmp: EOF on '../title-m109.txt' after byte 144, line 1
+[exit 1]
+
+# Poll loop output (console, copied): try 1: 14 13 / try 2: 17 14 13 -- the list did not carry #17 on the first try (about 1-2 s after creation) and did on the second (5 s later).
+
+# FINDING: gh api -F title=@file sends the file content including its trailing newline; GitHub stored the title with a trailing LF (list shows ...\n, cmp says the local file is a prefix). Fix: rewrite the title file without a trailing newline and PATCH the issue title the same way.
+
+$ printf '%s' "$(cat ../title-m109.txt)" > ../title-m109-nonl.txt; od -c ../title-m109-nonl.txt | tail -2
+1 251 261 353 223 261 354 235 204     354 236 260 353 213 244
+1
+[exit 0]
+
+$ gh api -X PATCH repos/placeholder-user/시험레포/issues/17 -F title=@../title-m109-nonl.txt --jq '.title' | od -c | tail -3
+1 230     353 240 210 355 217 254 354 227 220 354 204 234     353
+1 251 261 353 223 261 354 235 204     354 236 260 353 213 244  \n
+1
+[exit 0]
+
+# Poll after PATCH: wait until the list shows #17's title without the trailing LF.
+
+$ gh issue list --label tide:cycle --state all --limit 1000 --json number,title,state
+[{"number":17,"state":"OPEN","title":"M109 — 로컬 계획을 GitHub 이슈로 옮기는 변환을 새 커맨드 `/tide:convert`로 세우고, 시험 레포에서 멱등을 잰다"},{"number":14,"state":"OPEN","title":"M111 — 연결 뒤 트래커에서 만든 사이클"},{"number":13,"state":"OPEN","title":"M110 — draft cycle whose epic is closed"}]
+[exit 0]
+
+$ gh issue view 17 --json title --jq '.title' | head -c -1 > ../title-issue17.txt; cmp ../title-m109-nonl.txt ../title-issue17.txt && echo SAME-BYTES-AS-LOCAL-TITLE-LINE
+SAME-BYTES-AS-LOCAL-TITLE-LINE
+[exit 0]
+
+# Poll after PATCH (console, copied): try 1: false -- the list showed the title without trailing LF on the first try.
+

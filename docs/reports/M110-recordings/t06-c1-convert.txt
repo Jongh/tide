@@ -1,0 +1,121 @@
+# Case 1 -- /tide:convert (no argument) in the connected copy. Executed by following the installed skill text v2.71.0 (skills/convert/SKILL.md) step by step by hand (the model running the skill), NOT a driver script. Tracker state: #17 'M109 — <same title as local M109>' tide:cycle, confirmed in the label list (c1-setup.txt).
+
+# Step 1 adapter: argument empty -> read .tide/tracker
+
+$ cat .tide/tracker; ls .tide
+github
+autonomy
+release-mode
+tracker
+[exit 0]
+
+# Step 2 detection (tracker-detect-steps: td-explicit td-remote td-reach td-local). td-explicit: value github (adapter name) -> next. td-remote: origin host
+
+$ git remote get-url origin | sed -E 's#^https?://([^/]+)/.*#\1#'
+github.com
+[exit 0]
+
+# td-reach: gh availability, subcommands, auth, repo view (commands of conventions-release 'verification gate')
+
+$ command -v gh >/dev/null && echo gh-present; gh --version | head -1; gh release --help >/dev/null 2>&1 && echo release-ok; gh pr --help >/dev/null 2>&1 && echo pr-ok
+gh-present
+gh version 2.94.0 (2026-06-10)
+release-ok
+pr-ok
+[exit 0]
+
+$ gh auth status >/dev/null 2>&1; echo auth-exit=$?
+auth-exit=0
+[exit 0]
+
+$ gh repo view --json name,isPrivate --jq '.isPrivate' 
+true
+[exit 0]
+
+# -> connected (github). Write table rows wr-epic-create / wr-cycle-convert for github are present (not 'not yet'). Step 3: record phase.
+
+$ printf 'convert\n' > .tide/phase && cat .tide/phase
+convert
+[exit 0]
+
+# Step 4 local targets: rd-epic-open (docs/epics/E*.md with status: open) and rd-cycle-all filtered to unreleased cycles. Mark-since: ms-own-decl (retro-mark-since: declaration)?
+
+$ grep -h 'retro-mark-since:' docs/conventions*.md | head -3
+    적용된 선언은 둘이다 — ⑴ `retro-mark-since:`: 물려받으면 M70 이상인 대상 레포의 첫 표지 릴리즈가 이미 나간 마일스톤을
+  - `retro-mark-since:` M70
+    **표지를 쓰는 대상은 「이번 태그에 실리는 마일스톤」 전부다** — 번호가 `retro-mark-since:` 이상이고, **impl 보고서가
+[exit 0]
+
+$ for f in docs/epics/E*.md; do printf '%s | %s | %s\n' "$(basename $f .md)" "$(grep -m1 '^- status:' $f | tr -d '\r')" "$(grep -c 'tracker: #' $f)"; done
+E1 | - status: open | 0
+E2 | - status: open | 0
+E3 | - status: open | 0
+E4 | - status: open | 0
+E5 | - status: open | 0
+E7 | - status: open | 0
+[exit 0]
+
+$ for f in docs/milestones/M*.md; do n=$(basename $f .md | tr -d M); r=$(grep -c '^- released:' $f); echo "$n $r"; done | LC_ALL=C sort -n | awk '$2>0{if(!m)m=$1} {a[$1]=$2} END{print "min-marked=" m; c=0; for(k in a) if(k+0>=m && a[k]==0){c++; print "unreleased: M" k} print "unreleased-count=" c}'
+min-marked=70
+unreleased-count=0
+[exit 0]
+
+$ grep -c 'tracker: #' docs/milestones/M109.md; tail -3 docs/milestones/M109.md | tr -d '\r'
+0
+- 출처: E5 사이클 배분 5(변환) · v2.70.0 회고 메모 1 · 사용자 결정(2026-12-04 — 새 커맨드 · 새 비공개 시험 레포 · GitHub만)
+- retro-rows: rf-137
+- released: v2.71.0
+[exit 0]
+
+# Step 4 result: mark-since = M70 (ms-own-decl: retro-mark-since: M70). Targets = open epics E1 E2 E3 E4 E5 E7; unreleased cycles = 0 (M70..M109 all carry - released:). No target doc has the '<!-- tracker: #N -->' line, so pairing (2) reads nothing directly.
+
+# Step 5 pairing and precondition: read tide:epic and tide:cycle issues, open and closed.
+
+$ gh issue list --label tide:epic --state all --limit 1000 --json number,title,state
+[{"number":15,"state":"OPEN","title":"E7 — new local epic written after connecting"},{"number":11,"state":"OPEN","title":"E5 — 사이클 계획을 레포의 이슈 트래커에 두고, 닿지 않을 때만 로컬 문서로 둔다"},{"number":6,"state":"OPEN","title":"E4 — 검증을 줄이지 않고 검증에 드는 시간을 줄인다"},{"number":5,"state":"OPEN","title":"E3 — 남의 저장소에서 도는 tide"},{"number":4,"state":"OPEN","title":"E2 — 낡은 스킬·규약의 구조적 개선"},{"number":3,"state":"OPEN","title":"E1 — 세션을 넘어 흐름을 유지하는 장치"}]
+[exit 0]
+
+$ gh issue list --label tide:cycle --state all --limit 1000 --json number,title,state
+[{"number":17,"state":"OPEN","title":"M109 — 로컬 계획을 GitHub 이슈로 옮기는 변환을 새 커맨드 `/tide:convert`로 세우고, 시험 레포에서 멱등을 잰다"},{"number":14,"state":"OPEN","title":"M111 — 연결 뒤 트래커에서 만든 사이클"},{"number":13,"state":"OPEN","title":"M110 — draft cycle whose epic is closed"}]
+[exit 0]
+
+$ bash SCRATCH/사본/tools/check.sh .
+local-max=M109 connected=github
+#15 E7 title-equal -> pair (already exists)
+#11 E5 title-equal -> pair (already exists)
+#6 E4 title-equal -> pair (already exists)
+#5 E3 title-equal -> pair (already exists)
+#4 E2 title-equal -> pair (already exists)
+#3 E1 title-equal -> pair (already exists)
+#17 M109 title-equal -> pair (already exists)
+#14 M111 no-local-doc -> excluded (connected, > local max)
+#13 M110 no-local-doc -> excluded (connected, > local max)
+dup-heads=[] stop1=[] stop2=[]
+[exit 0]
+
+# (The title comparison above was done with a small shell loop as a reading aid while following step 5: the title line is the first line after '# ' with CR stripped, compared to the whole issue title byte for byte.)
+
+# Step 5 result: no precondition stop. M109 (#17, released key, same title) pairs -- not a stop reason. M110 (#13) and M111 (#14) have no local doc but are cycle keys above local max M109 in a connected copy -> excluded from (1). No duplicate heads.
+
+# Step 6 plan (shown to the user):
+| key | conclusion | attach |
+|---|---|---|
+| E1 | already exists (#3) | - |
+| E2 | already exists (#4) | - |
+| E3 | already exists (#5) | - |
+| E4 | already exists (#6) | - |
+| E5 | already exists (#11) | - |
+| E7 | already exists (#15) | - |
+(cycles to migrate: 0 -- M70..M109 are all released; M109 is on the tracker as #17 but is not a migration target)
+To create 0, to attach 0 -> "만들 것 없음" (no write approval asked). New labels: none.
+
+# Step 7 writes: none (skipped by step 6).
+# Step 8 connection setting: .tide/tracker already 'github' -> not asked, not written.
+$ printf 'idle\n' > .tide/phase && cat .tide/phase; git status --porcelain
+idle
+?? .tide/phase
+[exit 0]
+
+# Step 9 report: created 0 / already existed E1 #3, E2 #4, E3 #5, E4 #6, E5 #11, E7 #15 / attached 0 / local docs given a tracker line: 0 (step 7 did not run; the 'already paired without line' write belongs to the write step after attach, which was skipped because nothing was approved -- see README) / connection setting: unchanged (github).
+# Writes to the tracker in this run: 0 (only gh issue list / gh repo view / gh auth status were called).
+# Result: did NOT stop. Expected: does not stop. MATCH.

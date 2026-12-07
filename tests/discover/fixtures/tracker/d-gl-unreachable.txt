@@ -1,0 +1,11 @@
+kind: detect
+origin: docs/reports/M104-recordings/detect-12-unreachable.err.txt
+setting: gitlab
+token: set
+call: git-remote exit=0
+out: http://gitlab.example:7999/placeholder1/project.git
+call: gl-version exit=7
+err: curl: (7) Failed to connect to gitlab.example port 7999 after 2022 ms: Could not connect to server
+expect-adapter: local
+expect-trail: td-explicit td-remote td-local
+expect-reason: tl-no-response

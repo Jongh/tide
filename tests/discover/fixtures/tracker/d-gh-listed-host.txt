@@ -1,0 +1,17 @@
+kind: detect
+origin: synthetic
+setting: github
+call: git-remote exit=0
+out: https://ghe.example/placeholder1/project.git
+call: gh-version exit=0
+out: gh version 2.94.0 (2026-06-10)
+out: https://github.com/cli/cli/releases/tag/v2.94.0
+call: gh-auth-status exit=0
+out: ghe.example
+out:   + Logged in to ghe.example account placeholder1 (keyring)
+out:   - Active account: true
+call: gh-repo-view exit=0
+out: {"isPrivate":true,"nameWithOwner":"placeholder1/project","viewerPermission":"ADMIN"}
+expect-adapter: github
+expect-trail: td-explicit td-remote td-reach
+expect-reason: -

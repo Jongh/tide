@@ -1,0 +1,15 @@
+kind: detect
+origin: synthetic
+setting: github
+call: git-remote exit=0
+out: http://gitlab.example:7000/placeholder1/project.git
+call: gh-auth-status exit=0
+out: github.com
+out:   + Logged in to github.com account placeholder1 (keyring)
+out:   - Active account: true
+out:   - Git operations protocol: https
+out:   - Token: TOKEN-MASKED
+out:   - Token scopes: SCOPES-MASKED
+expect-adapter: local
+expect-trail: td-explicit td-remote td-local
+expect-reason: tl-unsupported

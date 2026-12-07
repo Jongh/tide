@@ -1,0 +1,13 @@
+# Case 2 setup: change #17's title to a different title with the same key head M109 (history of another project with the same number). Title passed from a file without trailing newline.
+
+$ printf '%s' 'M109 — unrelated history with same number' > ../title-c2.txt; gh api -X PATCH repos/placeholder-user/시험레포/issues/17 -F title=@../title-c2.txt --jq '.number, .title'
+17
+M109 — unrelated history with same number
+[exit 0]
+
+# Poll (console, copied): try 1: M109 — unrelated history with same number/
+
+$ gh issue list --label tide:cycle --state all --limit 1000 --json number,title,state
+[{"number":17,"state":"OPEN","title":"M109 — unrelated history with same number"},{"number":14,"state":"OPEN","title":"M111 — 연결 뒤 트래커에서 만든 사이클"},{"number":13,"state":"OPEN","title":"M110 — draft cycle whose epic is closed"}]
+[exit 0]
+

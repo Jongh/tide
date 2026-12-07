@@ -1,0 +1,115 @@
+# /tide:status in the connected copy (.tide/tracker = github), following the installed skill text v2.71.0 (skills/status/SKILL.md) step by step by hand (read-only). Tracker state at this time: epics #3 #4 #5 #6 #11 #15 open; cycles #13 M110, #14 M111, #17 M109 (title differing, from case 2) open.
+
+# Detection (tracker-detect-steps:)
+
+$ cat .tide/tracker; git remote get-url origin | sed -E 's#^https?://([^/]+)/.*#\1#'; command -v gh >/dev/null && echo gh-present; gh auth status >/dev/null 2>&1; echo auth-exit=$?; gh repo view --json isPrivate --jq .isPrivate
+github
+github.com
+gh-present
+auth-exit=0
+true
+[exit 0]
+
+# -> github, connected, no notice line. Items of status-items: (conventions.md section) -- milestone via rd-cycle-latest (GitHub read row)
+
+$ gh issue list --label tide:cycle --state all --limit 1000 --json number,title,state
+[{"number":17,"state":"OPEN","title":"M109 — unrelated history with same number"},{"number":14,"state":"OPEN","title":"M111 — 연결 뒤 트래커에서 만든 사이클"},{"number":13,"state":"OPEN","title":"M110 — draft cycle whose epic is closed"}]
+[exit 0]
+
+$ gh issue list --label tide:cycle --state all --limit 1000 --json number,title --jq '[.[] | select(.title|test("^M[0-9]+ ")) | {n:(.title|capture("^M(?<n>[0-9]+) ").n|tonumber), number, title}] | max_by(.n)'
+{"n":111,"number":14,"title":"M111 — 연결 뒤 트래커에서 만든 사이클"}
+[exit 0]
+
+# release-mark via rd-cycle-doc: read the chosen cycle issue body
+
+$ gh issue view 14 --json number,title,body,state
+{"body":"## 본문\n\n연결 뒤 milestone이 트래커에만 만든 사이클을 흉내 낸다(로컬 문서 없음).\n\n## 태스크 목록\n\n- [ ] M111-T01: 자리\n","number":14,"state":"OPEN","title":"M111 — 연결 뒤 트래커에서 만든 사이클"}
+[exit 0]
+
+# impl-report / review-report for M111; version; phase; debug-report; debug-session
+
+$ ls docs/reports/M111-impl.md docs/reports/M111-review.md 2>&1; ls .claude-plugin/plugin.json package.json Cargo.toml pyproject.toml 2>&1 | head -4; cat .tide/phase; ls docs/reports/debug-*.md 2>/dev/null | sort -V | tail -1; ls .tide/debug-session 2>&1; git tag
+ls: cannot access 'docs/reports/M111-impl.md': No such file or directory
+ls: cannot access 'docs/reports/M111-review.md': No such file or directory
+ls: cannot access '.claude-plugin/plugin.json': No such file or directory
+ls: cannot access 'package.json': No such file or directory
+ls: cannot access 'Cargo.toml': No such file or directory
+ls: cannot access 'pyproject.toml': No such file or directory
+idle
+docs/reports/debug-2.md
+ls: cannot access '.tide/debug-session': No such file or directory
+v2.71.0
+[exit 0]
+
+# open-epic via rd-epic-open (GitHub read row) and sub_issues of each epic
+
+$ gh issue list --label tide:epic --state open --limit 1000 --json number,title --jq '.[] | "\(.number)\t\(.title)"'
+15	E7 — new local epic written after connecting
+11	E5 — 사이클 계획을 레포의 이슈 트래커에 두고, 닿지 않을 때만 로컬 문서로 둔다
+6	E4 — 검증을 줄이지 않고 검증에 드는 시간을 줄인다
+5	E3 — 남의 저장소에서 도는 tide
+4	E2 — 낡은 스킬·규약의 구조적 개선
+3	E1 — 세션을 넘어 흐름을 유지하는 장치
+[exit 0]
+
+$ for n in 3 4 5 6 11 15; do printf '#%s sub_issues: ' $n; gh api repos/{owner}/{repo}/issues/$n/sub_issues --jq '[.[] | "#\(.number) \(.title)"] | join(", ")'; done
+#3 sub_issues: 
+#4 sub_issues: 
+#5 sub_issues: 
+#6 sub_issues: 
+#11 sub_issues: 
+#15 sub_issues: 
+[exit 0]
+
+# rd-intake-open count (external issues without tide labels, minus absorbed)
+
+$ gh issue list --state open --limit 1000 --json number,title,labels --jq '[.[] | select([.labels[].name] | any(. == "tide:epic" or . == "tide:cycle" or . == "tide:backlog") | not)] | length'
+0
+[exit 0]
+
+$ ls -d */ 2>/dev/null
+docs/
+[exit 0]
+
+# debug rules: no .tide/debug-session; phase idle; latest debug report debug-2 is in the tree of the last tag v2.71.0 and unchanged since -> released, debug rules do not fire
+
+$ git ls-tree -r --name-only v2.71.0 docs/reports/debug-2.md; git diff --quiet v2.71.0 -- docs/reports/debug-2.md; echo diff-exit=$?
+docs/reports/debug-2.md
+diff-exit=0
+[exit 0]
+
+$ gh issue view 14 --json body --jq .body | grep -c -E '^## (목표|태스크 목록|완료 기준|메타데이터)$'; gh issue view 14 --json body --jq .body | grep -E '^## '
+1
+## 본문
+## 태스크 목록
+[exit 0]
+
+# Read-form check of rd-cycle-doc for #14 (conventions-tracker 'cycle issue body read form'): required sections '## 목표' '## 태스크 목록' '## 완료 기준' '## 메타데이터' -> only '## 태스크 목록' found. The rule says "읽지 못하면 「없음」으로 넘기지 않는다 ... 알리고 멈춘다". (#14 is a stub made by hand in M109 rework 2 to imitate a tracker-only cycle; it was not made by wr-cycle-create.)
+
+# ---- status output (as the skill would print it) ----
+트래커: github (연결 설정 github · 판별 통과 — 알림 줄 없음)
+
+| 항목 | 값 |
+|---|---|
+| milestone | M111 — 연결 뒤 트래커에서 만든 사이클 (#14 · rd-cycle-latest가 트래커 목록에서 고름) |
+| impl-report | 없음 (docs/reports/M111-impl.md) |
+| review-report | 없음 |
+| release-mark | 읽지 못함 — #14 본문에 `## 목표` · `## 완료 기준` · `## 메타데이터` 구획이 없다 |
+| version | 버전 파일 없음 |
+| phase | idle |
+| debug-report | debug-2 — 마지막 태그 v2.71.0 트리에 있고 바뀌지 않음(릴리즈됨) |
+| debug-session | 없음 |
+| open-epic | 열린 줄기 E1 · E2 · E3 · E4 · E5 · E7 (트래커 #3 · #4 · #5 · #6 · #11 · #15) — 속한 사이클(sub-issue) 없음 |
+
+(선별 전 외부 이슈 0건 — 줄을 내지 않는다)
+사이클 이슈 #14(M111)의 본문에서 `## 목표` · `## 완료 기준` · `## 메타데이터` 구획을 찾지 못해 읽기를 멈춥니다.
+다음: #14 본문을 읽기 꼴로 바로잡은 뒤 /tide:status
+(규칙 갈래만으로는 「impl 보고서 없음 → /tide:impl M111」이다 — README의 판단 참고)
+# ---- end ----
+# Multi-repo hint: direct subdirectories of cwd that are tide repos = 0 -> no hint line.
+# Files changed by this run: none (read-only).
+$ git status --porcelain; cat .tide/phase
+?? .tide/phase
+idle
+[exit 0]
+
