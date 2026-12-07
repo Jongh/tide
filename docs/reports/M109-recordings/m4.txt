@@ -1,0 +1,27 @@
+==== run adapter=github approve=1 stop_after=2
+td-explicit: github (from argument) | td-remote host: github.com
+$ gh repo view placeholder-user/시험레포 --json name
+  -> exit 0 | out '{"name":"시험레포"}' | err ''
+phase=convert
+mark-since: 70 (ms-own-decl)
+local targets: epics ['E1', 'E2', 'E3', 'E4', 'E5'] cycles ['M109']
+$ gh issue list --label tide:epic --state all --limit 1000 --json number,title,state
+  -> exit 0 | out '[]' | err ''
+$ gh issue list --label tide:cycle --state all --limit 1000 --json number,title,state
+  -> exit 0 | out '[{"number":2,"state":"OPEN","title":"M108 released cycle with a local doc"}]' | err ''
+plan:
+  epic E1: 만듦
+  epic E2: 만듦
+  epic E3: 만듦
+  epic E4: 만듦
+  epic E5: 만듦
+  cycle M109: 만듦
+  attach: [('M109', 'E5')]
+$ gh label list --json name --limit 200
+  -> exit 0 | out '[{"name":"accessibility"},{"name":"bug"},{"name":"documentation"},{"name":"duplicate"},{"name":"enhancement"},{"name":"help wanted"},{"name":"good first issue"},{"name":"invalid"},{"name":"question"},{"name":"wontfix"},{"name":"tide:cycle"},{"name":"tide:epic"}]' | err ''
+$ gh issue create --title E1 — 세션을 넘어 흐름을 유지하는 장치 --label tide:epic --body-file SCRATCH/사본\.tide\body-E1.md
+  -> exit 0 | out 'https://github.com/placeholder-user/시험레포/issues/3' | err ''
+$ gh issue create --title E2 — 낡은 스킬·규약의 구조적 개선 --label tide:epic --body-file SCRATCH/사본\.tide\body-E2.md
+  -> exit 0 | out 'https://github.com/placeholder-user/시험레포/issues/4' | err ''
+INTERRUPTED after 2 writes (simulated); made: {'E1': 3, 'E2': 4}
+phase=idle

@@ -1,0 +1,5 @@
+==== setup: an unrelated cycle issue reusing a key that has a local doc (M108, released) with a different title
+local M108 title: # M108 — 실증 레포에서 릴리즈된 세 사이클의
+$ gh issue create --title "M108 — 이 레포와 무관한 사이클" --label tide:cycle --body-file BODY
+https://github.com/placeholder-user/시험레포/issues/16
+exit 0

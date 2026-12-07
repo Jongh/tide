@@ -1,0 +1,2 @@
+==== run approve=1
+STOP: 옮길 트래커를 인자로 적어 주세요(예: `/tide:convert github`)

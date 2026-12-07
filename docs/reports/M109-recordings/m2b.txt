@@ -1,0 +1,3 @@
+==== run adapter=gitlab approve=1
+td-explicit: gitlab (from argument) | td-remote host: github.com
+STOP (write table): 변환 행이 「아직 없다」

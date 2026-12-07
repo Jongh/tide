@@ -1,0 +1,42 @@
+==== run adapter=github approve=1
+td-explicit: github (from setting) | td-remote host: github.com
+$ gh repo view placeholder-user/시험레포 --json name
+  -> exit 0 | out '{"name":"시험레포"}' | err ''
+phase=convert
+mark-since: 70 (ms-own-decl)
+local targets: epics ['E1', 'E2', 'E3', 'E4', 'E5'] cycles ['M109']
+$ gh issue list --label tide:epic --state all --limit 1000 --json number,title,state
+  -> exit 0 | out '[{"number":6,"state":"OPEN","title":"E4 — 검증을 줄이지 않고 검증에 드는 시간을 줄인다"},{"number":5,"state":"OPEN","title":"E3 — 남의 저장소에서 도는 tide"},{"number":4,"state":"OPEN","title":"E2 — 낡은 스킬·규약의 구조적 개선"},{"number":3,"state":"OPEN","title":"E1 — 세션을 넘어 흐름을 유지하는 장치"}]' | err ''
+$ gh issue list --label tide:cycle --state all --limit 1000 --json number,title,state
+  -> exit 0 | out '[{"number":2,"state":"OPEN","title":"M108 released cycle with a local doc"}]' | err ''
+$ gh issue view 3 --json number,title,state
+  -> exit 0 | out '{"number":3,"state":"OPEN","title":"E1 — 세션을 넘어 흐름을 유지하는 장치"}' | err ''
+$ gh issue view 4 --json number,title,state
+  -> exit 0 | out '{"number":4,"state":"OPEN","title":"E2 — 낡은 스킬·규약의 구조적 개선"}' | err ''
+$ gh issue view 5 --json number,title,state
+  -> exit 0 | out '{"number":5,"state":"OPEN","title":"E3 — 남의 저장소에서 도는 tide"}' | err ''
+$ gh issue view 6 --json number,title,state
+  -> exit 0 | out '{"number":6,"state":"OPEN","title":"E4 — 검증을 줄이지 않고 검증에 드는 시간을 줄인다"}' | err ''
+plan:
+  epic E1: 이미 있음(#3)
+  epic E2: 이미 있음(#4)
+  epic E3: 이미 있음(#5)
+  epic E4: 이미 있음(#6)
+  epic E5: 만듦
+  cycle M109: 만듦
+  attach: [('M109', 'E5')]
+$ gh label list --json name --limit 200
+  -> exit 0 | out '[{"name":"accessibility"},{"name":"bug"},{"name":"documentation"},{"name":"duplicate"},{"name":"enhancement"},{"name":"help wanted"},{"name":"good first issue"},{"name":"invalid"},{"name":"question"},{"name":"wontfix"},{"name":"tide:cycle"},{"name":"tide:epic"}]' | err ''
+$ gh issue create --title E5 — 사이클 계획을 레포의 이슈 트래커에 두고, 닿지 않을 때만 로컬 문서로 둔다 --label tide:epic --body-file SCRATCH/사본\.tide\body-E5.md
+  -> exit 0 | out 'https://github.com/placeholder-user/시험레포/issues/11' | err ''
+pointer line E5 -> #11
+$ gh issue create --title M109 — 로컬 계획을 GitHub 이슈로 옮기는 변환을 새 커맨드 `/tide:convert`로 세우고, 시험 레포에서 멱등을 잰다 --label tide:cycle --body-file SCRATCH/사본\.tide\body-M109.md
+  -> exit 0 | out 'https://github.com/placeholder-user/시험레포/issues/12' | err ''
+pointer line M109 -> #12
+$ gh api repos/placeholder-user/시험레포/issues/12 --jq .id
+  -> exit 0 | out '1' | err ''
+$ gh api repos/placeholder-user/시험레포/issues/11/sub_issues -X POST -F sub_issue_id=1
+  -> exit 0 | out '{"url":"https://api.github.com/repos/placeholder-user/시험레포/issues/11","repository_url":"https://api.github.com/repos/placeholder-user/시험레포","labels_url":"https://api.github.com/repos/placeholder-user/시험레포/issues/11/labels{/name}","comments_url":"https://api.github.com/repos/placeholder-user/시험레포' | err ''
+attached M109(#12) -> E5(#11)
+DONE made {'E5': 11, 'M109': 12}
+phase=idle

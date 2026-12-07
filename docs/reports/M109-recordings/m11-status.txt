@@ -1,0 +1,13 @@
+github
+[{"number":12,"state":"OPEN","title":"M109 — 로컬 계획을 GitHub 이슈로 옮기는 변환을 새 커맨드 `/tide:convert`로 세우고, 시험 레포에서 멱등을 잰다"},{"number":2,"state":"OPEN","title":"M108 released cycle with a local doc"}]
+1:## 목표
+5:## 배경
+13:## 태스크 목록
+15:- [ ] M109-T01: 계약 — 변환의 쓰기 항목 · 단계 범위 · 대응 기록 · 변환 대기 표지 · 전제 검사(`rf-137`)를 조각에 선언한다
+16:- [ ] M109-T02: GitHub 쓰기 표와 로컬 읽기 — 새 쓰기 항목의 GitHub 행과, 변환이 로컬에서 읽는 대상(열린 에픽 · 미릴리즈 사이클 · 변환 대기 표지)을 표로 세운다 (deps: M109-T01)
+23:## 태스크 상세
+95:## 파일 변경 요약
+103:## 완료 기준
+124:## 메타데이터
+ls: cannot access 'docs/reports/M109-impl.md': No such file or directory
+12

@@ -1,0 +1,3 @@
+==== cleanup: delete the unrelated M108 issue (#16)
+$ gh issue delete 16 --yes
+exit 0

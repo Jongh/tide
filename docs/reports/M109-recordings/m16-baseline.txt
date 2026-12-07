@@ -1,0 +1,35 @@
+==== run 
+td-explicit: github (from setting) | td-remote host: github.com
+$ gh repo view placeholder-user/시험레포 --json name
+  -> exit 0 | out '{"name":"시험레포"}' | err ''
+phase=convert
+mark-since: 70 (ms-own-decl)
+local targets: epics ['E1', 'E2', 'E3', 'E4', 'E5'] cycles ['M110']
+$ gh issue list --label tide:epic --state all --limit 1000 --json number,title,state
+  -> exit 0 | out '[{"number":11,"state":"OPEN","title":"E5 — 사이클 계획을 레포의 이슈 트래커에 두고, 닿지 않을 때만 로컬 문서로 둔다"},{"number":6,"state":"OPEN","title":"E4 — 검증을 줄이지 않고 검증에 드는 시간을 줄인다"},{"number":5,"state":"OPEN","title":"E3 — 남의 저장소에서 도는 tide"},{"number":4,"state":"OPEN","title":"E2 — 낡은 스킬·규약의 구조적 개선"},{"number":3,"state":"OP' | err ''
+$ gh issue list --label tide:cycle --state all --limit 1000 --json number,title,state
+  -> exit 0 | out '[{"number":13,"state":"OPEN","title":"M110 — draft cycle whose epic is closed"}]' | err ''
+$ gh issue view 3 --json number,title,state
+  -> exit 0 | out '{"number":3,"state":"OPEN","title":"E1 — 세션을 넘어 흐름을 유지하는 장치"}' | err ''
+$ gh issue view 4 --json number,title,state
+  -> exit 0 | out '{"number":4,"state":"OPEN","title":"E2 — 낡은 스킬·규약의 구조적 개선"}' | err ''
+$ gh issue view 5 --json number,title,state
+  -> exit 0 | out '{"number":5,"state":"OPEN","title":"E3 — 남의 저장소에서 도는 tide"}' | err ''
+$ gh issue view 6 --json number,title,state
+  -> exit 0 | out '{"number":6,"state":"OPEN","title":"E4 — 검증을 줄이지 않고 검증에 드는 시간을 줄인다"}' | err ''
+$ gh issue view 11 --json number,title,state
+  -> exit 0 | out '{"number":11,"state":"OPEN","title":"E5 — 사이클 계획을 레포의 이슈 트래커에 두고, 닿지 않을 때만 로컬 문서로 둔다"}' | err ''
+$ gh issue view 13 --json number,title,state
+  -> exit 0 | out '{"number":13,"state":"OPEN","title":"M110 — draft cycle whose epic is closed"}' | err ''
+precondition: passed (local max M110, connected=True, title-checked 6 keys)
+notice: M110 epic E6 has no tracker issue (closed or not converted) - not attached, not counted
+plan:
+  epic E1: 이미 있음(#3)
+  epic E2: 이미 있음(#4)
+  epic E3: 이미 있음(#5)
+  epic E4: 이미 있음(#6)
+  epic E5: 이미 있음(#11)
+  cycle M110: 이미 있음(#13)
+  attach: []
+만들 것 없음
+phase=idle
