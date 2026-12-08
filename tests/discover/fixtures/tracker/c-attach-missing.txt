@@ -28,4 +28,5 @@ expect: E2 cv-exists
 expect: M3 cv-exists
 expect: M4 cv-exists
 expect-attach: M3>E2
+expect-pointer: -
 after: -

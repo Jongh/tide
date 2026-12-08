@@ -21,4 +21,5 @@ expect: E2 cv-create
 expect: M3 cv-create
 expect: M4 cv-create
 expect-attach: M3>E2
+expect-pointer: E2 M3 M4
 after: c-full

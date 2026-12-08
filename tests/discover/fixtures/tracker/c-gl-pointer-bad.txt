@@ -1,0 +1,43 @@
+kind: convert
+origin: synthetic
+adapter: gitlab
+setting: -
+local-epic: E1 open pointer=#1 E1 - Keep the flow across sessions
+local-epic: E2 open pointer=#2 E2 - Plans live in the tracker
+local-epic: E3 closed pointer=- E3 - A retired direction
+local-cycle: M1 unreleased epic=- pointer=- M1 - Before the release mark
+local-cycle: M2 released epic=E1 pointer=- M2 - First cycle with a release mark
+local-cycle: M3 unreleased epic=E2 pointer=#3 M3 - Convert the open plan
+local-cycle: M4 unreleased epic=E3 pointer=#4 M4 - Draft under a closed epic
+call: list-epic exit=0
+out: HTTP/1.1 200 OK
+out: Content-Type: application/json
+out: X-Next-Page:
+out: X-Page: 1
+out:
+out: [{"id":12,"iid":2,"project_id":7,"title":"E2 - Plans live in the tracker","state":"opened"},{"id":11,"iid":1,"project_id":7,"title":"E1 - Keep the flow across sessions","state":"opened"}]
+call: list-cycle exit=0
+out: HTTP/1.1 200 OK
+out: Content-Type: application/json
+out: X-Next-Page:
+out: X-Page: 1
+out:
+out: [{"id":14,"iid":4,"project_id":7,"title":"M4 - Draft under a closed epic","state":"opened"},{"id":13,"iid":3,"project_id":7,"title":"M3 - Convert the open plan","state":"opened"}]
+call: view-1 exit=0
+out: {"id":11,"iid":1,"project_id":7,"title":"E1 - Keep the flow across sessions","state":"opened"}
+out: 200
+call: view-2 exit=0
+out: {"id":12,"iid":2,"project_id":7,"title":"E2 - Plans live in the tracker","state":"opened"}
+out: 200
+call: view-3 exit=0
+out: {"message":"404 Not found"}
+out: 404
+call: view-4 exit=0
+out: {"id":14,"iid":4,"project_id":7,"title":"M8 - Some other cycle","state":"opened"}
+out: 200
+call: links-2 exit=0
+out: [{"id":19,"iid":9,"project_id":7,"title":"Unrelated issue linked by hand","state":"opened","issue_link_id":4,"link_type":"relates_to"}]
+out: 200
+expect-stop: cv-pointer-bad M3 M4
+expect-attach: -
+after: -

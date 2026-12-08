@@ -1,0 +1,73 @@
+## s1 history state - detection and pairing lists, read only (before label removal)
+call version code=200 exit=0
+call project code=200 exit=0
+call list tide:epic page=1 exit=0 status=[HTTP/1.1 200 OK] next=[]
+call list tide:cycle page=1 exit=0 status=[HTTP/1.1 200 OK] next=[]
+
+## s2 label removal (user approved) - 9 issues, then list re-read at 0/3/8 s
+PUT #4 remove_labels=tide:cycle code=200 labels=[] state=closed
+PUT #5 remove_labels=tide:cycle code=200 labels=[] state=closed
+PUT #6 remove_labels=tide:cycle code=200 labels=[] state=closed
+PUT #8 remove_labels=tide:cycle code=200 labels=[] state=closed
+PUT #12 remove_labels=tide:cycle code=200 labels=[] state=closed
+PUT #21 remove_labels=tide:cycle code=200 labels=[] state=closed
+PUT #22 remove_labels=tide:cycle code=200 labels=[] state=closed
+PUT #7 remove_labels=tide:epic code=200 labels=[] state=closed
+PUT #14 remove_labels=tide:epic code=200 labels=[] state=opened
+list after 0s tide:epic code=200 count=0
+list after 0s tide:cycle code=200 count=0
+list after 3s tide:epic code=200 count=0
+list after 3s tide:cycle code=200 count=0
+list after 8s tide:epic code=200 count=0
+list after 8s tide:cycle code=200 count=0
+
+## s3 first conversion - wr-epic-create, wr-cycle-convert x2, pointer line right after each create, wr-epic-attach x2
+wr-create E2 label=tide:epic code=201 iid=23 title_same=True
+pointer E2 -> #23
+wr-create M8 label=tide:cycle code=201 iid=24 title_same=True
+pointer M8 -> #24
+wr-create M9 label=tide:cycle code=201 iid=25 title_same=True
+pointer M9 -> #25
+wr-epic-attach E2(#23) <- M8(#24) code=201 link_type=relates_to
+wr-epic-attach E2(#23) <- M9(#25) code=201 link_type=relates_to
+
+## s3b body correction - task lines rewritten as checklist lines (M8 checked, M9 unchecked) per the write form
+PUT description M8 #24 code=200 checklist_lines=2 same_as_file=True
+PUT description M9 #25 code=200 checklist_lines=2 same_as_file=True
+
+## s4 rerun - detection and pairing lists again
+call version code=200 exit=0
+call project code=200 exit=0
+call list tide:epic page=1 exit=0 status=[HTTP/1.1 200 OK] next=[]
+call list tide:cycle page=1 exit=0 status=[HTTP/1.1 200 OK] next=[]
+
+## s6 cleanup - new issues closed with tide labels removed, then old labels restored
+PUT #23 close+remove_labels=tide:epic code=200
+PUT #24 close+remove_labels=tide:cycle code=200
+PUT #25 close+remove_labels=tide:cycle code=200
+
+## s6 relabel
+PUT #4 add_labels=tide:cycle code=200 labels=[tide:cycle] state=closed
+PUT #5 add_labels=tide:cycle code=200 labels=[tide:cycle] state=closed
+PUT #6 add_labels=tide:cycle code=200 labels=[tide:cycle] state=closed
+PUT #8 add_labels=tide:cycle code=200 labels=[tide:cycle] state=closed
+PUT #12 add_labels=tide:cycle code=200 labels=[tide:cycle] state=closed
+PUT #21 add_labels=tide:cycle code=200 labels=[tide:cycle] state=closed
+PUT #22 add_labels=tide:cycle code=200 labels=[tide:cycle] state=closed
+PUT #7 add_labels=tide:epic code=200 labels=[tide:epic] state=closed
+PUT #14 add_labels=tide:epic code=200 labels=[tide:epic] state=opened
+list after 0s tide:epic code=200 count=2
+list after 0s tide:cycle code=200 count=7
+list after 3s tide:epic code=200 count=2
+list after 3s tide:cycle code=200 count=7
+list after 8s tide:epic code=200 count=2
+list after 8s tide:cycle code=200 count=7
+
+## s4 pairing result (keys E2 M8 M9 against list heads)
+creates: [] (0)
+links on #23: #24 relates_to, #25 relates_to
+
+## s5 status read form on the s4 list (rd-cycle-latest then the read form) - no tracker write
+real: OK latest M9 #25 tasks [M9-T01 unchecked, M9-T02 unchecked] released none
+copy with "## 완료 기준" renamed: STOP missing #25 [## 완료 기준]
+copy with a second issue headed M9 (iid 99): STOP dup-head M9 [25, 99]

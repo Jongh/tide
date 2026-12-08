@@ -8268,7 +8268,7 @@ function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function reset() {
     kind = ""; origin = ""; setting = "-"; token = ""; adapter = ""; after = "-"; cur = ""; nle = 0; nlc = 0
     split("", ex); split("", nout); split("", o); split("", has); split("", LE); split("", LC)
-    wstop = "-"; wplan = ""; wattach = "-"; wad = ""; wtr = ""; wre = ""
+    wstop = "-"; wplan = ""; wattach = "-"; wpointer = "-"; wad = ""; wtr = ""; wre = ""
 }
 function isadapter(v,   i) { for (i = 1; i <= na; i++) if (A[i] == v) return 1; return 0 }
 function callst(c) { if (!(c in has)) return "missing"; if (ex[c] != "0") return "fail"; return "ok" }
@@ -8300,6 +8300,44 @@ function sortkeys(s,   n, a, i, j, t, r) {
     return r
 }
 function tokrest(s, n,   i) { for (i = 0; i < n; i++) { sub(/^[^ ]+ /, "", s) } return s }
+# 짝 대조 (1)의 목록 한 벌 — 읽지 못하면(종료 코드 · 응답 꼴) lfail을 세운다. 어댑터마다의 꼴은 조각 「변환」의 읽기 표다:
+# github은 표준 출력 전체가 JSON 배열 · gitlab은 `curl -D -`의 상태 줄(200) · 헤더 · 빈 줄 · 배열 본문이고 X-Next-Page가 비지 않으면 `{호출}-page{쪽}`을 잇는다.
+function listbody(c,   s, cc, i, inb, nxt, b, hw, guard) {
+    if (adapter != A[3]) {
+        if (callst(c) != "ok") { lfail = 1; return "" }
+        s = trim(allout(c)); if (substr(s, 1, 1) != "[" || substr(s, length(s)) != "]") { lfail = 1; return "" }
+        return s
+    }
+    s = ""; cc = c; guard = 0
+    while (1) {
+        if (callst(cc) != "ok" || nout[cc] < 1) { lfail = 1; return "" }
+        split(trim(o[cc, 1]), hw, " "); if (hw[1] !~ /^HTTP\// || hw[2] != "200") { lfail = 1; return "" }
+        nxt = ""; inb = 0; b = ""
+        for (i = 2; i <= nout[cc]; i++) {
+            if (!inb) { if (trim(o[cc, i]) == "") { inb = 1; continue } if (tolower(substr(o[cc, i], 1, 12)) == "x-next-page:") nxt = trim(substr(o[cc, i], 13)) }
+            else b = b o[cc, i]
+        }
+        b = trim(b); if (substr(b, 1, 1) != "[" || substr(b, length(b)) != "]") { lfail = 1; return "" }
+        s = s b
+        if (nxt == "") break
+        cc = c "-page" nxt; if (++guard > 50) { lfail = 1; return "" }
+    }
+    return s
+}
+# 짝 대조 (2)의 직접 읽기 — 한 줄이 가리키는 이슈의 제목(읽지 못하면 빈 문자열). gitlab은 `-w`의 마지막 줄이 응답 코드다.
+function viewtitle(c) {
+    if (callst(c) != "ok") return ""
+    if (adapter == A[3]) { if (lastline(c) != "200") return ""; return jstr(bodyof(c), "title") }
+    return jstr(allout(c), "title")
+}
+# 다시 돌린 실행의 「이미 매달렸는가」 — github은 sub-issue 번호 한 줄씩 · gitlab은 그 에픽의 이슈 링크 배열의 `iid`(응답 코드 200).
+function linked(e, n,   c, s, i, j, ob) {
+    if (adapter != A[3]) return listed("sub-issues-" e, n)
+    c = "links-" e; if (callst(c) != "ok" || lastline(c) != "200") return 0
+    s = bodyof(c)
+    while ((i = index(s, "{")) > 0) { s = substr(s, i + 1); j = index(s, "}"); if (j == 0) break; ob = substr(s, 1, j - 1); s = substr(s, j + 1); if (jnum(ob, "iid") == n) return 1 }
+    return 0
+}
 function detect(   nw, w, v, base, plat, rs, trail, code, body, ver, vv, cs, n, T) {
     trail = S[1]; rs = ""; plat = ""
     if (setting == "-") rs = R[1]
@@ -8366,7 +8404,7 @@ function detect(   nw, w, v, base, plat, rs, trail, code, body, ver, vv, cs, n, 
     if (rs != "") concl = concl " " rs
     created = "-"; lkeys = "-"
 }
-function convert(   i, w, k, st, p, ttl, n, since, maxc, connected, doc, ptr, cep, isT, tgt, nt, s, c, ob, j, num, ti, hd, hc, hn, ht, unp, tdf, dup, pb, pg, stop, sname, res, plan, att, e, eT, enm, cnm, sb, f, lk) {
+function convert(   i, w, k, st, p, ttl, n, since, maxc, connected, doc, ptr, cep, isT, tgt, nt, s, c, ob, j, num, ti, hd, hc, hn, ht, unp, tdf, dup, pb, pg, stop, sname, res, plan, att, e, eT, enm, cnm, sb, f, lk, pt) {
     split("", doc); split("", ptr); split("", cep); split("", isT); split("", hc); split("", hn); split("", ht); split("", pg); split("", res); split("", hs)
     since = -1; maxc = 0; tgt = ""
     for (i = 1; i <= nle; i++) {
@@ -8385,15 +8423,14 @@ function convert(   i, w, k, st, p, ttl, n, since, maxc, connected, doc, ptr, ce
     }
     tgt = sortkeys(tgt)
     split(setting, w, " "); connected = (w[1] == adapter)
-    lk = ""
+    lk = ""; lfail = 0
     for (f = 1; f <= 2; f++) {
         c = (f == 1) ? "list-epic" : "list-cycle"
-        if (!(c in has)) continue
-        s = allout(c)
+        s = listbody(c)
         while ((i = index(s, "{")) > 0) {
             s = substr(s, i + 1); j = index(s, "}"); if (j == 0) break
             ob = substr(s, 1, j - 1); s = substr(s, j + 1)
-            num = jnum(ob, "number"); ti = jstr(ob, "title"); hd = headof(ti)
+            num = jnum(ob, (adapter == A[3]) ? "iid" : "number"); ti = jstr(ob, "title"); hd = headof(ti)
             if (hd == "") continue
             if ((hd SUBSEP num) in hs) continue
             hs[hd, num] = 1
@@ -8411,16 +8448,15 @@ function convert(   i, w, k, st, p, ttl, n, since, maxc, connected, doc, ptr, ce
     nt = split(tgt, w, " ")
     for (i = 1; i <= nt; i++) {
         k = w[i]; if (!(k in ptr)) continue
-        c = "view-" ptr[k]
-        if (callst(c) != "ok") { pb = pb " " k; continue }
-        if (headof(jstr(allout(c), "title")) != k) pb = pb " " k; else pg[k] = ptr[k]
+        if (headof(viewtitle("view-" ptr[k])) != k) pb = pb " " k; else pg[k] = ptr[k]
     }
     stop = ""
-    if (pb != "") stop = C[6] " " sortkeys(pb)
+    if (lfail) stop = C[7]
+    else if (pb != "") stop = C[6] " " sortkeys(pb)
     else if (unp != "") stop = C[3] " " sortkeys(unp)
     else if (tdf != "") stop = C[4] " " sortkeys(tdf)
     else if (dup != "") stop = C[5] " " sortkeys(dup)
-    want = (wstop != "-") ? ("stop=" wstop) : ("stop=- plan=" wplan " attach=" wattach)
+    want = (wstop != "-") ? ("stop=" wstop) : ("stop=- plan=" wplan " attach=" wattach " pointer=" wpointer)
     lkeys = (lk == "") ? "-" : lk
     if (stop != "") { split(stop, sb, " "); got = "stop=" stop; concl = sb[1]; created = "-"; return }
     plan = ""; created = ""; concl = ""
@@ -8437,9 +8473,11 @@ function convert(   i, w, k, st, p, ttl, n, since, maxc, connected, doc, ptr, ce
         if (!eT && !(e in hc)) continue
         if (res[k] == C[1] || !((e in hc) || (e in pg))) { att = att (att == "" ? "" : " ") k ">" e; continue }
         enm = (e in pg) ? pg[e] : hn[e]; cnm = (k in pg) ? pg[k] : hn[k]
-        if (!listed("sub-issues-" enm, cnm)) att = att (att == "" ? "" : " ") k ">" e
+        if (!linked(enm, cnm)) att = att (att == "" ? "" : " ") k ">" e
     }
-    got = "stop=- plan=" plan " attach=" ((att == "") ? "-" : att)
+    pt = ""
+    for (i = 1; i <= nt; i++) { k = w[i]; if (!(k in ptr)) pt = pt (pt == "" ? "" : " ") k }
+    got = "stop=- plan=" plan " attach=" ((att == "") ? "-" : att) " pointer=" ((pt == "") ? "-" : pt)
     if (created == "") created = "-"
 }
 BEGIN {
@@ -8464,6 +8502,7 @@ FNR == 1 { if (fname != "") flush(); reset(); fname = FILENAME; sub(/^.*\//, "",
     else if (key == "expect") { split(val, cw, " "); wplan = wplan (wplan == "" ? "" : " ") cw[1] "=" cw[2] }
     else if (key == "expect-stop") wstop = val
     else if (key == "expect-attach") wattach = val
+    else if (key == "expect-pointer") wpointer = val
     else if (key == "expect-adapter") wad = val
     else if (key == "expect-trail") wtr = val
     else if (key == "expect-reason") wre = val
@@ -8472,7 +8511,7 @@ function flush() {
     got = "bad-kind"; want = "-"; concl = "-"; created = "-"; lkeys = "-"
     if (kind == "detect") detect(); else if (kind == "convert") convert()
     if (concl == "") concl = "-"
-    print fname "\t" kind "\t" got "\t" want "\t" concl "\t" created "\t" lkeys "\t" after
+    print fname "\t" kind "\t" got "\t" want "\t" concl "\t" created "\t" lkeys "\t" after "\t" ((adapter == "") ? "-" : adapter)
 }
 END { if (fname != "") flush() }'
 fk_dir() { # [조각] → 픽스처 디렉터리의 절대 경로(선언의 첫 토큰 · 선언이 없으면 빈 출력)
@@ -8484,7 +8523,7 @@ fk_files() { # <디렉터리> → 픽스처 경로 한 줄씩(`*.txt` · 한 단
     [ -n "$1" ] || return 0
     for _fkf in "$1"/*.txt; do [ -f "$_fkf" ] && printf '%s\n' "$_fkf"; done | LC_ALL=C sort
 }
-fk_table() { # <디렉터리> [조각] → 픽스처마다 한 줄「이름 TAB 종류 TAB 낸 결론 TAB 기대 TAB 결론 이름 TAB 만든 키 TAB 목록의 키 TAB 뒤 상태」
+fk_table() { # <디렉터리> [조각] → 픽스처마다 한 줄「이름 TAB 종류 TAB 낸 결론 TAB 기대 TAB 결론 이름 TAB 만든 키 TAB 목록의 키 TAB 뒤 상태 TAB 어댑터」
     _fkt=${2:-$CONV_TRK}
     fk_files "$1" > "$SBX/fk-list.txt"
     [ -s "$SBX/fk-list.txt" ] || return 0
@@ -8492,9 +8531,9 @@ fk_table() { # <디렉터리> [조각] → 픽스처마다 한 줄「이름 TAB 
         -v reasons="$(dn_names "$TLR_KEY" "$_fkt" | LC_ALL=C tr '\n' ' ')" -v adapters="$(dn_names "$ADP_KEY" "$_fkt" | LC_ALL=C tr '\n' ' ')" \
         -v results="$(dn_names "$TCR_KEY" "$_fkt" | LC_ALL=C tr '\n' ' ')" "$FK_AWK" < /dev/null
 }
-fk_sum() { # <표 파일> <mis|uncov|idem|pairs> [종류] [이름 목록] → 걸린 이름(공백으로 가름 · 없으면 none) 또는 pairs의 「짝 수 목록 키를 낸 픽스처 수」
+fk_sum() { # <표 파일> <mis|uncov|idem|pairs|pairad> [종류] [이름 목록] → 걸린 이름(공백으로 가름 · 없으면 none) 또는 pairs의 「짝 수 목록 키를 낸 픽스처 수」. pairad는 after 짝을 가진 그 종류의 픽스처가 없는 어댑터 이름
     LC_ALL=C awk -F '\t' -v mode="$2" -v kd="${3:-}" -v names="${4:-}" '
-        { n++; nm[n] = $1; k[n] = $2; g[n] = $3; w[n] = $4; c[n] = $5; cr[n] = $6; lk[n] = $7; af[n] = $8; at[$1] = n }
+        { n++; nm[n] = $1; k[n] = $2; g[n] = $3; w[n] = $4; c[n] = $5; cr[n] = $6; lk[n] = $7; af[n] = $8; ad[n] = $9; at[$1] = n }
         function add(x) { out = out (out == "" ? "" : " ") x }
         function setof(s, a,   m, i, t) { split("", a); m = split(s, t, " "); for (i = 1; i <= m; i++) if (t[i] != "-") a[t[i]] = 1 }
         END {
@@ -8514,6 +8553,10 @@ fk_sum() { # <표 파일> <mis|uncov|idem|pairs> [종류] [이름 목록] → �
                     for (x in made) if (!(x in aft) || (x in before)) bad = 1
                     if (bad) add(nm[i])
                 }
+            }
+            else if (mode == "pairad") {
+                for (i = 1; i <= n; i++) if (k[i] == kd && af[i] != "-" && af[i] != "") pa[ad[i]] = 1
+                m = split(names, t, " "); for (j = 1; j <= m; j++) if (!(t[j] in pa)) add(t[j])
             }
             else if (mode == "pairs") { p = 0; h = 0; for (i = 1; i <= n; i++) { if (af[i] != "-" && af[i] != "") p++; if (lk[i] != "-") h++ } print p " " h; exit }
             print (out == "" ? "none" : out)
@@ -8650,6 +8693,15 @@ chk "X29: 통제 - 비-ASCII · 여섯 자리 숫자열 픽스처 둘을 더한 
 fk_copy "$FK_DIR" "$SBX/fk-c30"
 printf 'kind: detect\norigin: synthetic\nsetting: -\n' > "$SBX/fk-c30/zz-extra.txt"
 chk "X30: 통제 - README에 없는 픽스처 하나를 더한 사본에서 README 대응 위반이 하나 는다" "$(( $(fk_readme_bad "$SBX/fk-c30") - $(fk_readme_bad "$FK_DIR") ))" "1"
+# (X31 · X32 · M111) 멱등 짝(X17)이 트래커 어댑터마다 선다 — tracker-adapters의 첫 이름(로컬 문서) 밖의 이름마다 after 짝을 가진 변환 픽스처가 하나 이상이다.
+# 통제는 마지막 어댑터의 픽스처에서 after 줄을 모두 지운 사본이다(이름은 선언에서 읽는다).
+_fkta=$(dn_names "$ADP_KEY" "$CONV_TRK" | tail -n +2 | LC_ALL=C tr '\n' ' ')
+chk "X31: 추출 positive-control - 트래커 어댑터마다 after 짝을 가진 변환 픽스처가 하나 이상이다" "$(fk_sum "$SBX/fk-real.tsv" pairad convert "$_fkta")" "none"
+fk_copy "$FK_DIR" "$SBX/fk-c32"
+_fkla=$(dn_names "$ADP_KEY" "$CONV_TRK" | tail -1)
+fk_pick "$SBX/fk-c32" "adapter: $_fkla" all | while IFS= read -r _fkf; do [ -n "$_fkf" ] && fk_edit "$_fkf" 'after:' 'after: -'; done
+fk_table "$SBX/fk-c32" > "$SBX/fk-c32.tsv"
+chk "X32: 통제 - 마지막 어댑터 픽스처의 after 줄을 지운 사본에서 짝이 없는 어댑터가 하나 는다" "$(( $(fk_count "$(fk_sum "$SBX/fk-c32.tsv" pairad convert "$_fkta")") - $(fk_count "$(fk_sum "$SBX/fk-real.tsv" pairad convert "$_fkta")") ))" "1"
 fi
 
 # --- 선언 판정 등록표의 케이스 행 (M86) — 정의는 맨 위 공용 헬퍼 구획에 있다 ----------------

@@ -1,0 +1,19 @@
+# M111 T07 rf-142 cleanup - the eight probe issues (#20-#27) lose the tide:cycle label and are closed (not deleted)
+# per issue: gh issue edit {n} -R {owner}/{repo} --remove-label tide:cycle ; gh issue close {n} -R {owner}/{repo} --reason "not planned"
+#20 cleaned
+#21 cleaned
+#22 cleaned
+#23 cleaned
+#24 cleaned
+#25 cleaned
+#26 cleaned
+#27 cleaned
+# label list right after the last removal (gh issue list --label tide:cycle --state all --json number,title):
+#27 M9108 - lag probe 3
+#17 M109 - (local M109 title)
+#14 M111 - (connected-after cycle from M109 rework)
+#13 M110 - draft cycle whose epic is closed
+# about 6 s later:
+# gh issue view 27 --json labels,state -> labels= state=CLOSED
+# gh issue list --label tide:cycle --state all --json number -> 17,14,13
+# the list lag also appears when a label is removed: direct view was right at once, the label list still carried #27

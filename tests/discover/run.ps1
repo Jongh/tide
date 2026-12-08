@@ -10551,7 +10551,7 @@ try {
     }
     function FkParse([string]$path) {
         # -> the fixture as a table: scalar keys, local plan lines, calls (exit code + stdout lines) and expectations.
-        $f = @{ kind = ''; origin = ''; setting = '-'; token = ''; adapter = ''; after = '-'; wstop = '-'; wattach = '-'; wad = ''; wtr = ''; wre = '' }
+        $f = @{ kind = ''; origin = ''; setting = '-'; token = ''; adapter = ''; after = '-'; wstop = '-'; wattach = '-'; wpointer = '-'; wad = ''; wtr = ''; wre = '' }
         $f.le = New-Object System.Collections.Generic.List[string]
         $f.lc = New-Object System.Collections.Generic.List[string]
         $f.wplan = New-Object System.Collections.Generic.List[string]
@@ -10581,6 +10581,7 @@ try {
             elseif (FkOeq $key 'expect') { $cw = @(FkWords $val); [void]$f.wplan.Add($cw[0] + '=' + $cw[1]) }
             elseif (FkOeq $key 'expect-stop') { $f.wstop = $val }
             elseif (FkOeq $key 'expect-attach') { $f.wattach = $val }
+            elseif (FkOeq $key 'expect-pointer') { $f.wpointer = $val }
             elseif (FkOeq $key 'expect-adapter') { $f.wad = $val }
             elseif (FkOeq $key 'expect-trail') { $f.wtr = $val }
             elseif (FkOeq $key 'expect-reason') { $f.wre = $val }
@@ -10594,6 +10595,56 @@ try {
     function FkAll($f, [string]$c) { $n = FkNout $f $c; $s = ''; for ($i = 0; $i -lt $n; $i++) { $s += $f.outs[$c][$i] }; return $s }
     function FkListed($f, [string]$c, [string]$h) { $n = FkNout $f $c; for ($i = 0; $i -lt $n; $i++) { if (FkOeq (FkTrim $f.outs[$c][$i]) $h) { return $true } }; return $false }
     function FkTokRest([string]$s, [int]$n) { for ($i = 0; $i -lt $n; $i++) { $s = [regex]::Replace($s, '^[^ ]+ ', '') }; return $s }
+    function FkListBody($f, [string]$c, [bool]$gl) {
+        # One pairing list (pairing step 1) -> its JSON array text, or $null when it failed (exit code) or is unreadable. Per-adapter
+        # shapes are the read table of the "conversion" subsection: github = the whole stdout is one JSON array; gitlab = `curl -D -`
+        # status line (200), headers, a blank line, then the array body; a non-empty X-Next-Page continues with `{call}-page{n}`.
+        if (-not $gl) {
+            if ((FkCall $f $c) -ne 'ok') { return $null }
+            $s = FkTrim (FkAll $f $c)
+            if (-not ($s.StartsWith('[', [System.StringComparison]::Ordinal) -and $s.EndsWith(']', [System.StringComparison]::Ordinal))) { return $null }
+            return $s
+        }
+        $acc = ''; $cc = $c; $guard = 0
+        while ($true) {
+            if ((FkCall $f $cc) -ne 'ok' -or (FkNout $f $cc) -lt 1) { return $null }
+            $hw = @(FkWords (FkTrim $f.outs[$cc][0]))
+            if ($hw.Count -lt 2 -or -not $hw[0].StartsWith('HTTP/', [System.StringComparison]::Ordinal) -or -not (FkOeq $hw[1] '200')) { return $null }
+            $nxt = ''; $inb = $false; $b = ''
+            for ($i = 1; $i -lt (FkNout $f $cc); $i++) {
+                $l = [string]$f.outs[$cc][$i]
+                if (-not $inb) {
+                    if ((FkTrim $l) -eq '') { $inb = $true; continue }
+                    if ($l.Length -ge 12 -and (FkOeq $l.Substring(0, 12).ToLowerInvariant() 'x-next-page:')) { $nxt = FkTrim $l.Substring(12) }
+                } else { $b += $l }
+            }
+            $b = FkTrim $b
+            if (-not ($b.StartsWith('[', [System.StringComparison]::Ordinal) -and $b.EndsWith(']', [System.StringComparison]::Ordinal))) { return $null }
+            $acc += $b
+            if ($nxt -eq '') { break }
+            $cc = $c + '-page' + $nxt; $guard++; if ($guard -gt 50) { return $null }
+        }
+        return $acc
+    }
+    function FkViewTitle($f, [string]$c, [bool]$gl) {
+        # Pairing step 2, the direct read of the issue a pointer line names -> its title ('' when unread). gitlab: the last line is the `-w` code.
+        if ((FkCall $f $c) -ne 'ok') { return '' }
+        if ($gl) { if (-not (FkOeq (FkLast $f $c) '200')) { return '' }; return (FkJstr (FkBody $f $c) 'title') }
+        return (FkJstr (FkAll $f $c) 'title')
+    }
+    function FkLinked($f, [string]$e, [string]$n, [bool]$gl) {
+        # Rerun's "already attached?" -- github: sub-issue numbers one per line; gitlab: the `iid` values of the epic's issue-link array (code 200).
+        if (-not $gl) { return (FkListed $f ('sub-issues-' + $e) $n) }
+        $c = 'links-' + $e
+        if ((FkCall $f $c) -ne 'ok' -or -not (FkOeq (FkLast $f $c) '200')) { return $false }
+        $s = FkBody $f $c
+        while (($i = $s.IndexOf([char]'{')) -ge 0) {
+            $s = $s.Substring($i + 1); $j = $s.IndexOf([char]'}'); if ($j -lt 0) { break }
+            $ob = $s.Substring(0, $j); $s = $s.Substring($j + 1)
+            if (FkOeq (FkJnum $ob 'iid') $n) { return $true }
+        }
+        return $false
+    }
     function FkDetect($f, $stp, $rsn, $adp) {
         # Detection, cell by cell of the detection procedure table (README Part X has the map). Output: adapter / trail / reason.
         $trail = $stp[0]; $rs = ''; $plat = ''; $ver = ''
@@ -10665,9 +10716,11 @@ try {
         if ($rs -ne '') { $concl += ' ' + $rs }
         return @{ got = ($plat + ' / ' + $trail + ' / ' + $rso); want = ($f.wad + ' / ' + $f.wtr + ' / ' + $f.wre); concl = $concl; created = '-'; lkeys = '-' }
     }
-    function FkConvert($f, $cvn) {
+    function FkConvert($f, $cvn, $adp) {
         # Conversion per the "conversion" subsection: targets (ms-min-mark only), pairing (list heads + pointer view),
-        # preconditions (with the connected-repo exception), stop order = declaration order, plan, attach list.
+        # preconditions (with the connected-repo exception), stop order (list failure first), plan, attach list, pointer lines.
+        # The response shape follows the fixture's adapter (third name of tracker-adapters = gitlab).
+        $gl = FkOeq $f.adapter ([string]$adp[2])
         $doc = FkDict; $ptr = FkDict; $cep = FkDict; $isT = FkDict
         $since = -1; $maxc = 0; $tg = New-Object System.Collections.Generic.List[string]
         foreach ($le in $f.le) {
@@ -10688,13 +10741,14 @@ try {
         $tgt = @((FkSortKeys $tg) -split ' ' | Where-Object { $_ -ne '' })
         $sw = @(FkWords $f.setting); $connected = FkOeq $sw[0] $f.adapter
         $hc = FkDict; $hn = FkDict; $ht = FkDict; $hs = FkDict; $lk = New-Object System.Collections.Generic.List[string]
+        $lfail = $false; $numKey = 'number'; if ($gl) { $numKey = 'iid' }
         foreach ($c in @('list-epic', 'list-cycle')) {
-            if (-not $f.ex.ContainsKey($c)) { continue }
-            $s = FkAll $f $c
+            $s = FkListBody $f $c $gl
+            if ($null -eq $s) { $lfail = $true; continue }
             while (($i = $s.IndexOf([char]'{')) -ge 0) {
                 $s = $s.Substring($i + 1); $j = $s.IndexOf([char]'}'); if ($j -lt 0) { break }
                 $ob = $s.Substring(0, $j); $s = $s.Substring($j + 1)
-                $num = FkJnum $ob 'number'; $ti = FkJstr $ob 'title'; $hd = FkHead $ti
+                $num = FkJnum $ob $numKey; $ti = FkJstr $ob 'title'; $hd = FkHead $ti
                 if ($hd -eq '') { continue }
                 $hk = $hd + '|' + $num; if ($hs.ContainsKey($hk)) { continue }; $hs[$hk] = 1
                 if (-not $hc.ContainsKey($hd)) { $hc[$hd] = 0; $hn[$hd] = $num; $ht[$hd] = New-Object System.Collections.Generic.List[string]; [void]$lk.Add($hd) }
@@ -10711,17 +10765,16 @@ try {
         }
         foreach ($k in $tgt) {
             if (-not $ptr.ContainsKey($k)) { continue }
-            $c = 'view-' + $ptr[$k]
-            if ((FkCall $f $c) -ne 'ok') { [void]$pb.Add($k); continue }
-            if (-not (FkOeq (FkHead (FkJstr (FkAll $f $c) 'title')) $k)) { [void]$pb.Add($k) } else { $pg[$k] = $ptr[$k] }
+            if (-not (FkOeq (FkHead (FkViewTitle $f ('view-' + $ptr[$k]) $gl)) $k)) { [void]$pb.Add($k) } else { $pg[$k] = $ptr[$k] }
         }
         $stop = ''
-        if ($pb.Count -gt 0) { $stop = $cvn[5] + ' ' + (FkSortKeys $pb) }
+        if ($lfail) { $stop = [string]$cvn[6] }
+        elseif ($pb.Count -gt 0) { $stop = $cvn[5] + ' ' + (FkSortKeys $pb) }
         elseif ($unp.Count -gt 0) { $stop = $cvn[2] + ' ' + (FkSortKeys $unp) }
         elseif ($tdf.Count -gt 0) { $stop = $cvn[3] + ' ' + (FkSortKeys $tdf) }
         elseif ($dup.Count -gt 0) { $stop = $cvn[4] + ' ' + (FkSortKeys $dup) }
         $wa = $f.wattach
-        if (-not (FkOeq $f.wstop '-')) { $want = 'stop=' + $f.wstop } else { $want = 'stop=- plan=' + ($f.wplan -join ' ') + ' attach=' + $wa }
+        if (-not (FkOeq $f.wstop '-')) { $want = 'stop=' + $f.wstop } else { $want = 'stop=- plan=' + ($f.wplan -join ' ') + ' attach=' + $wa + ' pointer=' + $f.wpointer }
         $lko = $lks; if ($lko -eq '') { $lko = '-' }
         if ($stop -ne '') { return @{ got = ('stop=' + $stop); want = $want; concl = @($stop -split ' ')[0]; created = '-'; lkeys = $lko } }
         $res = FkDict; $plan = New-Object System.Collections.Generic.List[string]; $made = New-Object System.Collections.Generic.List[string]; $cl = New-Object System.Collections.Generic.List[string]
@@ -10739,11 +10792,14 @@ try {
             if ((FkOeq $res[$k] $cvn[0]) -or -not ($hc.ContainsKey($e) -or $pg.ContainsKey($e))) { [void]$att.Add($k + '>' + $e); continue }
             if ($pg.ContainsKey($e)) { $enm = [string]$pg[$e] } else { $enm = [string]$hn[$e] }
             if ($pg.ContainsKey($k)) { $cnm = [string]$pg[$k] } else { $cnm = [string]$hn[$k] }
-            if (-not (FkListed $f ('sub-issues-' + $enm) $cnm)) { [void]$att.Add($k + '>' + $e) }
+            if (-not (FkLinked $f $enm $cnm $gl)) { [void]$att.Add($k + '>' + $e) }
         }
+        $pt = New-Object System.Collections.Generic.List[string]
+        foreach ($k in $tgt) { if (-not $ptr.ContainsKey($k)) { [void]$pt.Add($k) } }
         $ato = $att -join ' '; if ($ato -eq '') { $ato = '-' }
         $mo = $made -join ' '; if ($mo -eq '') { $mo = '-' }
-        return @{ got = ('stop=- plan=' + ($plan -join ' ') + ' attach=' + $ato); want = $want; concl = ($cl -join ' '); created = $mo; lkeys = $lko }
+        $pto = $pt -join ' '; if ($pto -eq '') { $pto = '-' }
+        return @{ got = ('stop=- plan=' + ($plan -join ' ') + ' attach=' + $ato + ' pointer=' + $pto); want = $want; concl = ($cl -join ' '); created = $mo; lkeys = $lko }
     }
     function FkTable([string]$dir, [string]$trk = '') {
         # <dir> [fragment] -> one object per fixture: Name / Kind / Got / Want / Concl / Created / LKeys / After.
@@ -10753,9 +10809,10 @@ try {
         foreach ($p in @(FkFiles $dir)) {
             $f = FkParse $p
             $r = @{ got = 'bad-kind'; want = '-'; concl = '-'; created = '-'; lkeys = '-' }
-            if (FkOeq $f.kind 'detect') { $r = FkDetect $f $nStp $nRsn $nAdp } elseif (FkOeq $f.kind 'convert') { $r = FkConvert $f $nCvn }
+            if (FkOeq $f.kind 'detect') { $r = FkDetect $f $nStp $nRsn $nAdp } elseif (FkOeq $f.kind 'convert') { $r = FkConvert $f $nCvn $nAdp }
             $cc = [string]$r.concl; if ($cc -eq '') { $cc = '-' }
-            [void]$rows.Add([pscustomobject]@{ Name = [System.IO.Path]::GetFileNameWithoutExtension($p); Kind = $f.kind; Got = [string]$r.got; Want = [string]$r.want; Concl = $cc; Created = [string]$r.created; LKeys = [string]$r.lkeys; After = $f.after })
+            $ad = [string]$f.adapter; if ($ad -eq '') { $ad = '-' }
+            [void]$rows.Add([pscustomobject]@{ Name = [System.IO.Path]::GetFileNameWithoutExtension($p); Kind = $f.kind; Got = [string]$r.got; Want = [string]$r.want; Concl = $cc; Created = [string]$r.created; LKeys = [string]$r.lkeys; After = $f.after; Adapter = $ad })
         }
         return ,$rows
     }
@@ -10781,6 +10838,12 @@ try {
                 foreach ($x in $made) { if (-not $aft.Contains($x) -or $before.Contains($x)) { $bad = $true } }
                 if ($bad) { [void]$out.Add($r.Name) }
             }
+        }
+        elseif ($mode -eq 'pairad') {
+            # adapter names (from names) with no fixture of that kind holding an after pair.
+            $pa = OrdSet @()
+            foreach ($r in $rows) { if ((FkOeq $r.Kind $kind) -and $r.After -ne '-' -and $r.After -ne '') { [void]$pa.Add([string]$r.Adapter) } }
+            foreach ($n in @(FkWords $names)) { if (-not $pa.Contains($n)) { [void]$out.Add($n) } }
         }
         elseif ($mode -eq 'pairs') {
             $p = 0; $h = 0
@@ -10955,6 +11018,13 @@ try {
     $fkc30 = Join-Path $sbx 'fk-c30'; FkCopy $FK_DIR $fkc30
     FkWriteLines (Join-Path $fkc30 'zz-extra.txt') @('kind: detect', 'origin: synthetic', 'setting: -')
     Chk "X30: control - a copy adding a fixture missing from the README has one more README mismatch" ([string]([int](FkReadmeBad $fkc30) - [int](FkReadmeBad $FK_DIR))) '1'
+    # (X31, X32, M111) the idempotence pair (X17) stands per tracker adapter -- every tracker-adapters name past the first (local
+    #    documents) has at least one convert fixture holding an after pair. The control clears every after line of the last adapter's fixtures.
+    $fkAd = @(DnNames $ADP_KEY $CONV_TRK); $fkTa = (@($fkAd | Select-Object -Skip 1) -join ' ')
+    Chk "X31: extraction positive-control - every tracker adapter has a convert fixture holding an after pair" (FkSum $fkReal 'pairad' 'convert' $fkTa) 'none'
+    $fkc32 = Join-Path $sbx 'fk-c32'; FkCopy $FK_DIR $fkc32
+    foreach ($p in @(FkPick $fkc32 ('adapter: ' + [string]$fkAd[$fkAd.Count - 1]) 'all')) { FkEdit $p 'after:' 'after: -' }
+    Chk "X32: control - a copy clearing the after lines of the last adapter's fixtures has one more adapter without a pair" ([string]((FkCount (FkSum (FkTable $fkc32) 'pairad' 'convert' $fkTa)) - (FkCount (FkSum $fkReal 'pairad' 'convert' $fkTa)))) '1'
     }
 
     # --- DECLARATION VERDICT REGISTRY CASE ROWS (M86) -- the definitions live in the shared-helper block at the top -------------

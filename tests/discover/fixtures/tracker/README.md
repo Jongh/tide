@@ -16,17 +16,24 @@
 | `call` | 둘 다 | `call: {호출 이름} exit={종료 코드}` — 녹화한 명령 하나. 뒤따르는 `out` 줄이 그 명령의 표준 출력이다 |
 | `out` | 둘 다 | 표준 출력 한 줄 원문(`rc-raw` — 읽어서 다시 직렬화하지 않는다). 빈 줄은 `out:` 하나 |
 | `err` | 둘 다 | 표준 오류 한 줄 원문. 참조 구현은 읽지 않는다 — 녹화와의 대응을 남기는 자리다 |
-| `adapter` | `convert` | 변환이 쓰는 어댑터(인자 또는 연결 설정) |
+| `adapter` | `convert` | 변환이 쓰는 어댑터(인자 또는 연결 설정). **응답의 꼴도 이 열쇠가 고른다**(M111) — `github`이면 GitHub 칸, `gitlab`이면 GitLab 칸의 꼴로 읽는다(조각 「변환」의 「변환의 읽기 표」 · 아래 「호출 이름」). 이름은 `tracker-adapters:`의 자리로 견준다 |
 | `local-epic` | `convert` | `{키} open|closed pointer={#번호 또는 -} {제목 줄}` — 로컬 에픽 문서 하나. 제목 줄은 문서 첫 줄의 `# ` 뒤 전체이고, `pointer`는 옮긴 로컬 문서의 한 줄 `<!-- tracker: #{번호} -->` |
 | `local-cycle` | `convert` | `{키} released|unreleased epic={에픽 키 또는 -} pointer={#번호 또는 -} {제목 줄}` — 로컬 마일스톤 문서 하나. `released`는 메타데이터의 `- released:` 줄이 있다는 뜻 |
 | `expect-adapter` · `expect-trail` · `expect-reason` | `detect` | 기대 — 결론 어댑터 · 돈 갈래의 차례 · 사유(트래커로 결론 나면 `-`) |
 | `expect-stop` | `convert` | 기대 멈춤 — `-` 또는 `{결론 이름} {키 …}` |
 | `expect` | `convert` | 기대 계획 — `{키} {결론 이름}` 한 줄씩, 옮길 대상의 차례(에픽 → 사이클, 번호 차례)대로. 멈추는 상태에는 두지 않는다 |
 | `expect-attach` | `convert` | 기대 매달기 — `-` 또는 `{사이클 키}>{에픽 키}`를 공백으로 가른 목록(사이클 번호 차례) |
+| `expect-pointer` | `convert` | 기대 한 줄 쓰기(M111) — 이번 실행이 옮긴 로컬 문서의 한 줄을 더할 문서의 키를 공백으로 가른 목록(옮길 대상의 차례) 또는 `-`. 멈추는 상태에는 두지 않고, 없으면 `-`로 읽는다 |
 | `after` | `convert` | 이 상태의 계획을 적용한 뒤의 상태 이름 또는 `-`. 멱등 판정이 이 짝을 읽는다 |
 
 **호출 이름** — 판별은 `git-remote`(`git remote get-url origin`) · `gh-version` · `gh-auth-status` · `gh-repo-view` · `gl-version`(`{API}/version` — 본문 뒤 마지막 줄이 응답 코드) · `gl-project`(`{API}/projects/{P}` — 응답 코드 한 줄)이다.
-변환은 `list-epic` · `list-cycle`(라벨 목록 — 평평한 JSON 배열 한 줄) · `view-{번호}`(옮긴 로컬 문서의 한 줄이 가리키는 이슈의 직접 읽기) · `sub-issues-{에픽 이슈 번호}`(그 에픽에 매달린 이슈 번호 한 줄씩)다.
+변환은 `list-epic` · `list-cycle`(짝 목록) · `view-{번호}`(옮긴 로컬 문서의 한 줄이 가리키는 이슈의 직접 읽기) · 매달림 읽기다. 꼴은 `adapter`가 고른다.
+
+- **`github`** — 짝 목록은 평평한 JSON 배열 한 줄(번호는 `number`) · `view-{번호}`는 JSON 객체 한 줄 · 매달림은 `sub-issues-{에픽 이슈 번호}`(그 에픽에 매달린 이슈 번호 한 줄씩)다.
+- **`gitlab`**(M111) — 짝 목록은 `curl -sS -D -`의 출력 그대로다: 첫 줄이 상태 줄(`HTTP/1.1 200 OK`), 그 뒤 헤더 줄들, 빈 줄(`out:` 하나), 본문(평평한 JSON 배열 · 번호는 `iid`). 헤더 `X-Next-Page`의 값이 비지 않으면 다음 쪽이 `{호출 이름}-page{그 값}`(예: `list-cycle-page2`)이다.
+  `view-{iid}`와 매달림 `links-{에픽 iid}`(그 에픽의 이슈 링크 배열 — 항목의 `iid`)는 `curl -sS -w "\n%{http_code}"`의 꼴로 본문 줄 뒤 마지막 줄이 응답 코드다.
+
+짝 목록의 호출이 없거나 종료 코드가 0이 아니거나 위 꼴로 읽지 못하면 참조 구현은 `cv-list-failed`로 멈춘다.
 명령의 꼴은 조각의 판별 절차 표와 쓰기 · 읽기 표가 든다 — 여기서는 이름으로만 가리킨다.
 
 **거친 갈래(`expect-trail`)** — 선언 차례대로 돈 갈래다. 트래커로 결론 나면 `td-reach`에서 끝나고, 로컬 문서 모드로 끝나면 사유를 낸 갈래 뒤에 `td-local`이 온다(`td-local`이 사유를 받아 알림을 낸다 — 판별 절차 표의 그 행).
@@ -34,7 +41,7 @@
 
 ## 상태
 
-판별 23 · 변환 13 — 합성 13(판별 9 · 변환 4), 녹화를 원천으로 둔 것 23(판별 14 · 변환 9)이다. 판별 14는 녹화의 응답을 옮겼고, 변환 9는 그 녹화의 응답 꼴로 상태를 다시 적었다 — 목록 배열의 항목 수와 내용은 녹화와 다르다(아래 「정제 스캔」의 「값만 바꿨다」).
+판별 23 · 변환 21 — 합성 21(판별 9 · 변환 12), 녹화를 원천으로 둔 것 23(판별 14 · 변환 9)이다. 변환 가운데 GitLab 꼴은 여섯이고 모두 합성이다(M111 — GitLab 변환을 실측한 녹화가 생기면 바꾸고 `origin`을 고친다). 판별 14는 녹화의 응답을 옮겼고, 변환 9는 그 녹화의 응답 꼴로 상태를 다시 적었다 — 목록 배열의 항목 수와 내용은 녹화와 다르다(아래 「정제 스캔」의 「값만 바꿨다」).
 
 | 파일 | 원천 | 재현하는 것 | 기대 |
 |---|---|---|---|
@@ -74,6 +81,14 @@
 | `c-unconnected-beyond.txt` | `docs/reports/M109-recordings/m17b-unconnected.txt` | 같은 트래커 · 연결 설정이 `local` | `cv-unpaired M5` |
 | `c-dup-head.txt` | `docs/reports/M109-recordings/m7-dup.txt` | 같은 머리가 둘(`E2`) | `cv-dup-head E2` |
 | `c-stop-order.txt` | 합성 | 로컬에 문서가 없는 키와 같은 머리 둘이 함께 선다 | `cv-unpaired M9`(앞의 이름으로 멈춘다) |
+| `c-list-failed.txt` | 합성 | 에픽 라벨 목록 읽기가 종료 코드 1(M111 · `rf-148`) | `cv-list-failed`(빈 목록으로 넘기면 넷 모두 `cv-create`가 된다) |
+| `c-nothing-pointer.txt` | 합성 | 모두 옮기고 매달렸는데 `E1` · `M4` 문서에 한 줄이 없다 — 목록으로만 짝이 선다(M111 · `rf-147`) | 넷 모두 `cv-exists` · 매달 것 없음 · 한 줄 `E1 M4` |
+| `c-gl-first.txt` | 합성 | GitLab 빈 프로젝트의 첫 변환 | 넷 모두 `cv-create` · `M3>E2` · 한 줄 넷 · after `c-gl-full` |
+| `c-gl-full.txt` | 합성 | GitLab 모두 옮긴 뒤 다시 돌림 — 사이클 목록이 두 쪽(`X-Next-Page`) · 매달림은 `relates_to` 링크 | 넷 모두 `cv-exists` · 매달 것 없음 · 한 줄 없음 |
+| `c-gl-unpaired.txt` | 합성 | GitLab 프로젝트에 로컬에 문서가 없는 닫힌 사이클(`M9` · `closed`) | `cv-unpaired M9` |
+| `c-gl-list-failed.txt` | 합성 | GitLab 에픽 목록이 401(종료 코드는 0) | `cv-list-failed` |
+| `c-gl-pointer-bad.txt` | 합성 | GitLab 한 줄이 가리키는 이슈가 404(`M3`)이거나 제목 머리가 다르다(`M4`) — 직접 읽기의 응답 코드 · 제목(M111 리뷰) | `cv-pointer-bad M3 M4` |
+| `c-gl-attach-missing.txt` | 합성 | GitLab 모두 옮겼는데 에픽 `E2`의 링크에 `M3`의 `iid`가 없다(다른 이슈의 링크만 있다 · M111 리뷰) | 넷 모두 `cv-exists` · `M3>E2` · 한 줄 없음 |
 
 변환 상태의 로컬 쪽은 모두 같은 계획이다 — 열린 에픽 `E1` · `E2`, 닫힌 에픽 `E3`, 표지 전의 `M1`, 표지가 있는 `M2`(도입 번호 2 — `ms-min-mark`), 미릴리즈 `M3`(`E2`) · `M4`(닫힌 `E3`).
 그래서 옮길 대상은 `E1` · `E2` · `M3` · `M4`이고, `M4`는 매달 에픽 이슈가 없어 매달지 않는다.

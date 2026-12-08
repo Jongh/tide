@@ -1,0 +1,27 @@
+# M111 T07 rf-142 run1 - 5 trials (create then poll label list, 1s sleep between polls)
+# create: gh api repos/{owner}/{repo}/issues -F title=@title.txt -F body=@body.md -f "labels[]=tide:cycle" --jq .number
+# poll:   gh issue list -R {owner}/{repo} --label tide:cycle --state all --limit 1000 --json number,title,state
+# timing columns were empty in this run (bc missing on the machine); poll index only
+trial=1 create_rc=0 issue=20 create_s=
+  poll=1 list_rc=0 since_create_s= contains=0 latest=M111
+  poll=2 list_rc=0 since_create_s= contains=0 latest=M111
+  poll=3 list_rc=0 since_create_s= contains=1 latest=M9101
+trial=1 found=1
+trial=2 create_rc=0 issue=21 create_s=
+  poll=1 list_rc=0 since_create_s= contains=0 latest=M9101
+  poll=2 list_rc=0 since_create_s= contains=0 latest=M9101
+  poll=3 list_rc=0 since_create_s= contains=1 latest=M9102
+trial=2 found=1
+trial=3 create_rc=0 issue=22 create_s=
+  poll=1 list_rc=0 since_create_s= contains=0 latest=M9102
+  poll=2 list_rc=0 since_create_s= contains=1 latest=M9103
+trial=3 found=1
+trial=4 create_rc=0 issue=23 create_s=
+  poll=1 list_rc=0 since_create_s= contains=0 latest=M9103
+  poll=2 list_rc=0 since_create_s= contains=0 latest=M9103
+  poll=3 list_rc=0 since_create_s= contains=1 latest=M9104
+trial=4 found=1
+trial=5 create_rc=0 issue=24 create_s=
+  poll=1 list_rc=0 since_create_s= contains=0 latest=M9104
+  poll=2 list_rc=0 since_create_s= contains=1 latest=M9105
+trial=5 found=1
