@@ -1,0 +1,10 @@
+kind: detect
+origin: synthetic
+setting: github
+call: git-remote exit=0
+out: https://github.com/placeholder1/project.git
+call: gh-version exit=127
+err: gh: command not found
+expect-adapter: local
+expect-trail: td-explicit td-remote td-reach td-local
+expect-reason: tl-no-response

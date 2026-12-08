@@ -1,0 +1,18 @@
+kind: convert
+origin: docs/reports/M109-recordings/m3.txt
+adapter: github
+setting: -
+local-epic: E1 open pointer=- E1 - Keep the flow across sessions
+local-epic: E2 open pointer=- E2 - Plans live in the tracker
+local-epic: E3 closed pointer=- E3 - A retired direction
+local-cycle: M1 unreleased epic=- pointer=- M1 - Before the release mark
+local-cycle: M2 released epic=E1 pointer=- M2 - First cycle with a release mark
+local-cycle: M3 unreleased epic=E2 pointer=- M3 - Convert the open plan
+local-cycle: M4 unreleased epic=E3 pointer=- M4 - Draft under a closed epic
+call: list-epic exit=0
+out: []
+call: list-cycle exit=0
+out: [{"number":1,"state":"OPEN","title":"M9 - Legacy cycle unknown to local"}]
+expect-stop: cv-unpaired M9
+expect-attach: -
+after: -

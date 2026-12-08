@@ -59,7 +59,7 @@ chk() { # <desc> <got> <want>
 # README의 `cases:` 한 줄이고, `F18`이 그 줄의 파트 표지와 이 명단을 대조한다. 명단에 없는 표지를
 # 주면 **조용한 0케이스 초록이 아니라 FAIL**이다(F3·F4와 같은 positive-control 형태).
 PART_SEL=${1-}
-PART_LABELS='A B C D E F G H I J K L M N O P Q R S T U V W'
+PART_LABELS='A B C D E F G H I J K L M N O P Q R S T U V W X'
 part_known() { # <표지> → yes|no
     case " $PART_LABELS " in
         *" $1 "*) echo yes ;;
@@ -652,6 +652,14 @@ W|W40|seps|CONV|measure-axis:|measure-axis 선언 줄 꼬리에 금지 구분자
 W|W41|seps|CONV|measure-axis-job:|measure-axis-job 선언 줄 꼬리에 금지 구분자 0건
 W|W44|count|CONV|measure-axis-names:|measure-axis-names 선언 줄 정확히 1개
 W|W48|seps|CONV|measure-axis-names:|measure-axis-names 선언 줄 꼬리에 금지 구분자 0건
+X|X1|count|CONV_TRK|tracker-fake-dir:|tracker-fake-dir 선언 줄 정확히 1개
+X|X2|seps|CONV_TRK|tracker-fake-dir:|tracker-fake-dir 선언 줄 꼬리에 금지 구분자 0건
+X|X3|count|CONV_TRK|tracker-convert-results:|tracker-convert-results 선언 줄 정확히 1개
+X|X4|seps|CONV_TRK|tracker-convert-results:|tracker-convert-results 선언 줄 꼬리에 금지 구분자 0건
+X|X5|dup|CONV_TRK|tracker-convert-results:|본 검사 - 변환 결론 이름이 유일하다
+X|X6|def|CONV_TRK|tracker-convert-results:|본 검사 - 변환 결론 이름마다 정의 항목이 정확히 하나
+X|X7|orphan|CONV_TRK|tracker-convert-results:|본 검사 - 변환 결론 정의 항목마다 선언된 이름이 있다(고아 정의 0)
+X|X8|order|CONV_TRK|tracker-convert-results:|본 검사 - 변환 결론 정의 항목의 순서가 선언의 이름 순서와 같다
 -|-|cover|CONV|status-items:|N1
 -|-|cover|CONV|autonomy-level:|N2
 -|-|cover|CONV|autonomy-default:|N10
@@ -8245,6 +8253,403 @@ AXT_FIX="$SBX/axis-token-fixture.md"
 AXT_FIRST=$(printf '%s\n' $MN_VALS | head -1)
 { cat "$IMPL_TPL" 2>/dev/null; echo; printf '| 로컬 `%s` |\n' "$AXT_FIRST"; printf '| CI `%s` |\n' "$MJ_JOB"; } > "$AXT_FIX"
 chk "W47: 통제 — 판정 함수가 선언된 이름의 백틱 토큰 픽스처를 잡는다" "$(( $(axis_name_token_hits "$AXT_FIX") - $(axis_name_token_hits "$IMPL_TPL") ))" "2"
+fi
+
+# === Part X (M110) — 가짜 어댑터: 녹화한 트래커 응답으로 판별 · 변환의 참조 구현을 문다 ==========================
+# 조각(`docs/conventions-tracker.md`)의 「가짜 어댑터」 소절이 계약이다. `tracker-fake-dir:`가 든 디렉터리의 픽스처(상태 하나가 `{상태}.txt` 하나)를
+# 아래 awk 프로그램(`FK_AWK`) 하나가 읽어 판별(`kind: detect`) · 변환(`kind: convert`)의 결론을 내고, 같은 파일의 `expect` 줄과 견준다.
+# 갈래 · 사유 · 어댑터 · 결론의 이름은 선언(`tracker-detect-steps:` · `tracker-local-reasons:` · `tracker-adapters:` · `tracker-convert-results:`)에서
+# 읽어 자리 차례로 쓴다 — 러너에 이름 목록을 다시 적지 않는다. 판별 절차 표의 칸과 함수 대응은 README의 Part X 절이 든다.
+# 헬퍼는 파트 가드 밖에서 정의한다(`rf-60`). 픽스처 파일 목록은 awk가 목록 파일에서 읽어 ARGV에 더한다(경로의 공백이 쪼개지지 않는다).
+TFD_KEY='tracker-fake-dir:'
+TCR_KEY='tracker-convert-results:'
+FK_AWK='
+function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+function reset() {
+    kind = ""; origin = ""; setting = "-"; token = ""; adapter = ""; after = "-"; cur = ""; nle = 0; nlc = 0
+    split("", ex); split("", nout); split("", o); split("", has); split("", LE); split("", LC)
+    wstop = "-"; wplan = ""; wattach = "-"; wad = ""; wtr = ""; wre = ""
+}
+function isadapter(v,   i) { for (i = 1; i <= na; i++) if (A[i] == v) return 1; return 0 }
+function callst(c) { if (!(c in has)) return "missing"; if (ex[c] != "0") return "fail"; return "ok" }
+function lastline(c) { return (nout[c] > 0) ? trim(o[c, nout[c]]) : "" }
+function bodyof(c,   i, s) { s = ""; for (i = 1; i < nout[c]; i++) s = s o[c, i]; return s }
+function allout(c,   i, s) { s = ""; for (i = 1; i <= nout[c]; i++) s = s o[c, i]; return s }
+function listed(c, h,   i) { if (!(c in has)) return 0; for (i = 1; i <= nout[c]; i++) if (trim(o[c, i]) == h) return 1; return 0 }
+function jstr(s, k,   i, t, j) { i = index(s, "\"" k "\":\""); if (i == 0) return ""; t = substr(s, i + length(k) + 4); j = index(t, "\""); return (j > 0) ? substr(t, 1, j - 1) : "" }
+function jnum(s, k,   i, t) { i = index(s, "\"" k "\":"); if (i == 0) return ""; t = substr(s, i + length(k) + 3); if (match(t, /^[0-9]+/)) return substr(t, 1, RLENGTH); return "" }
+function parseurl(u,   p, rest, j, hp, at) {
+    uscheme = ""; uhost = ""; uhostport = ""
+    p = index(u, "://")
+    if (p > 0) {
+        uscheme = substr(u, 1, p - 1); rest = substr(u, p + 3); j = index(rest, "/"); hp = (j > 0) ? substr(rest, 1, j - 1) : rest
+        at = index(hp, "@"); while (at > 0) { hp = substr(hp, at + 1); at = index(hp, "@") }
+        uhostport = hp; j = index(hp, ":"); uhost = (j > 0) ? substr(hp, 1, j - 1) : hp
+    } else {
+        at = index(u, "@"); rest = (at > 0) ? substr(u, at + 1) : u; j = index(rest, ":"); uhost = (j > 0) ? substr(rest, 1, j - 1) : rest
+        uhostport = uhost; uscheme = "scp"
+    }
+}
+function headof(t,   sp, h) { sp = index(t, " "); if (sp < 2) return ""; h = substr(t, 1, sp - 1); return (h ~ /^[EM][0-9]+$/) ? h : "" }
+function knum(k) { return substr(k, 2) + 0 }
+function kless(a, b) { if (substr(a, 1, 1) != substr(b, 1, 1)) return (substr(a, 1, 1) < substr(b, 1, 1)); return (knum(a) < knum(b)) }
+function sortkeys(s,   n, a, i, j, t, r) {
+    n = split(s, a, " ")
+    for (i = 2; i <= n; i++) { t = a[i]; j = i - 1; while (j >= 1 && kless(t, a[j])) { a[j + 1] = a[j]; j-- } a[j + 1] = t }
+    r = ""; for (i = 1; i <= n; i++) r = r (i > 1 ? " " : "") a[i]
+    return r
+}
+function tokrest(s, n,   i) { for (i = 0; i < n; i++) { sub(/^[^ ]+ /, "", s) } return s }
+function detect(   nw, w, v, base, plat, rs, trail, code, body, ver, vv, cs, n, T) {
+    trail = S[1]; rs = ""; plat = ""
+    if (setting == "-") rs = R[1]
+    else {
+        nw = split(setting, w, " "); v = w[1]; base = (nw >= 2) ? w[2] : ""
+        if (v == A[1]) rs = R[2]
+        else if (!isadapter(v)) rs = R[3]
+        else {
+            plat = v; trail = trail " " S[2]
+            if (callst("git-remote") != "ok" || nout["git-remote"] < 1) rs = R[3]
+            else {
+                parseurl(trim(o["git-remote", 1]))
+                if (plat == A[2]) { if (!(uhost == "github.com" || listed("gh-auth-status", uhost))) rs = R[3] }
+                else if (plat == A[3]) {
+                    if (base == "") { if (uscheme == "http" || uscheme == "https") base = uscheme "://" uhostport; else rs = R[3] }
+                    if (rs == "") {
+                        cs = callst("gl-version")
+                        if (token != "set") rs = R[4]
+                        else if (cs == "missing") rs = "missing-call"
+                        else if (cs == "fail") rs = R[6]
+                        else {
+                            code = lastline("gl-version"); body = bodyof("gl-version")
+                            if (code == "200") { if (index(body, "\"version\":\"") > 0) ver = jstr(body, "version"); else rs = R[3] }
+                            else if (code == "401") rs = R[4]
+                            else if (code ~ /^5[0-9][0-9]$/) rs = R[6]
+                            else rs = R[3]
+                        }
+                    }
+                }
+                else rs = R[3]
+            }
+            if (rs == "") {
+                trail = trail " " S[3]
+                if (plat == A[2]) {
+                    cs = callst("gh-version")
+                    if (cs == "fail") rs = R[6]
+                    else if (cs == "ok") { cs = callst("gh-auth-status"); if (cs == "fail") rs = R[4]; else if (cs == "ok") { cs = callst("gh-repo-view"); if (cs == "fail") rs = R[5] } }
+                    if (cs == "missing") rs = "missing-call"
+                } else {
+                    split(ver, vv, ".")
+                    if (vv[1] + 0 < 14 || (vv[1] + 0 == 14 && vv[2] + 0 < 9)) rs = R[3]
+                    else {
+                        cs = callst("gl-project")
+                        if (cs == "missing") rs = "missing-call"
+                        else if (cs == "fail") rs = R[6]
+                        else {
+                            code = lastline("gl-project")
+                            if (code == "200") rs = ""
+                            else if (code == "401") rs = R[4]
+                            else if (code == "403" || code == "404") rs = R[5]
+                            else if (code ~ /^5[0-9][0-9]$/) rs = R[6]
+                            else rs = R[3]
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (rs != "") { trail = trail " " S[4]; plat = A[1] }
+    got = plat " / " trail " / " ((rs == "") ? "-" : rs)
+    want = wad " / " wtr " / " wre
+    n = split(trail, T, " ")
+    concl = T[n]; if (T[n] == S[4] && n >= 2) concl = concl " " T[n - 1]
+    if (rs != "") concl = concl " " rs
+    created = "-"; lkeys = "-"
+}
+function convert(   i, w, k, st, p, ttl, n, since, maxc, connected, doc, ptr, cep, isT, tgt, nt, s, c, ob, j, num, ti, hd, hc, hn, ht, unp, tdf, dup, pb, pg, stop, sname, res, plan, att, e, eT, enm, cnm, sb, f, lk) {
+    split("", doc); split("", ptr); split("", cep); split("", isT); split("", hc); split("", hn); split("", ht); split("", pg); split("", res); split("", hs)
+    since = -1; maxc = 0; tgt = ""
+    for (i = 1; i <= nle; i++) {
+        split(LE[i], w, " "); k = w[1]; p = w[3]; sub(/^pointer=#?/, "", p); doc[k] = tokrest(LE[i], 3)
+        if (w[2] == "open") { tgt = tgt " " k; isT[k] = 1; if (p != "-") ptr[k] = p }
+    }
+    for (i = 1; i <= nlc; i++) {
+        split(LC[i], w, " "); k = w[1]; doc[k] = tokrest(LC[i], 4); n = knum(k); if (n > maxc) maxc = n
+        if (w[2] == "released" && (since < 0 || n < since)) since = n
+    }
+    for (i = 1; i <= nlc; i++) {
+        split(LC[i], w, " "); k = w[1]; n = knum(k)
+        if (w[2] != "released" && n >= ((since < 0) ? 0 : since)) {
+            tgt = tgt " " k; isT[k] = 1; e = w[3]; sub(/^epic=/, "", e); cep[k] = e; p = w[4]; sub(/^pointer=#?/, "", p); if (p != "-") ptr[k] = p
+        }
+    }
+    tgt = sortkeys(tgt)
+    split(setting, w, " "); connected = (w[1] == adapter)
+    lk = ""
+    for (f = 1; f <= 2; f++) {
+        c = (f == 1) ? "list-epic" : "list-cycle"
+        if (!(c in has)) continue
+        s = allout(c)
+        while ((i = index(s, "{")) > 0) {
+            s = substr(s, i + 1); j = index(s, "}"); if (j == 0) break
+            ob = substr(s, 1, j - 1); s = substr(s, j + 1)
+            num = jnum(ob, "number"); ti = jstr(ob, "title"); hd = headof(ti)
+            if (hd == "") continue
+            if ((hd SUBSEP num) in hs) continue
+            hs[hd, num] = 1
+            if (!(hd in hc)) { hc[hd] = 0; hn[hd] = num; lk = lk " " hd }
+            hc[hd]++; ht[hd, hc[hd]] = ti
+        }
+    }
+    lk = sortkeys(lk)
+    unp = ""; tdf = ""; dup = ""; pb = ""
+    for (k in hc) {
+        if (!(k in doc)) { if (!(connected && substr(k, 1, 1) == "M" && knum(k) > maxc)) unp = unp " " k }
+        else { for (i = 1; i <= hc[k]; i++) if (ht[k, i] != doc[k]) { tdf = tdf " " k; break } }
+        if (hc[k] >= 2) dup = dup " " k
+    }
+    nt = split(tgt, w, " ")
+    for (i = 1; i <= nt; i++) {
+        k = w[i]; if (!(k in ptr)) continue
+        c = "view-" ptr[k]
+        if (callst(c) != "ok") { pb = pb " " k; continue }
+        if (headof(jstr(allout(c), "title")) != k) pb = pb " " k; else pg[k] = ptr[k]
+    }
+    stop = ""
+    if (pb != "") stop = C[6] " " sortkeys(pb)
+    else if (unp != "") stop = C[3] " " sortkeys(unp)
+    else if (tdf != "") stop = C[4] " " sortkeys(tdf)
+    else if (dup != "") stop = C[5] " " sortkeys(dup)
+    want = (wstop != "-") ? ("stop=" wstop) : ("stop=- plan=" wplan " attach=" wattach)
+    lkeys = (lk == "") ? "-" : lk
+    if (stop != "") { split(stop, sb, " "); got = "stop=" stop; concl = sb[1]; created = "-"; return }
+    plan = ""; created = ""; concl = ""
+    for (i = 1; i <= nt; i++) {
+        k = w[i]; res[k] = ((k in hc) || (k in pg)) ? C[2] : C[1]
+        plan = plan (i > 1 ? " " : "") k "=" res[k]
+        if (res[k] == C[1]) created = created (created == "" ? "" : " ") k
+        if (index(" " concl " ", " " res[k] " ") == 0) concl = concl (concl == "" ? "" : " ") res[k]
+    }
+    att = ""
+    for (i = 1; i <= nt; i++) {
+        k = w[i]; if (!(k in cep) || cep[k] == "-") continue
+        e = cep[k]; eT = (e in isT)
+        if (!eT && !(e in hc)) continue
+        if (res[k] == C[1] || !((e in hc) || (e in pg))) { att = att (att == "" ? "" : " ") k ">" e; continue }
+        enm = (e in pg) ? pg[e] : hn[e]; cnm = (k in pg) ? pg[k] : hn[k]
+        if (!listed("sub-issues-" enm, cnm)) att = att (att == "" ? "" : " ") k ">" e
+    }
+    got = "stop=- plan=" plan " attach=" ((att == "") ? "-" : att)
+    if (created == "") created = "-"
+}
+BEGIN {
+    while ((getline fkf < list) > 0) ARGV[ARGC++] = fkf
+    FS = "\n"; ns = split(steps, S, " "); nr = split(reasons, R, " "); na = split(adapters, A, " "); nc = split(results, C, " "); fname = ""
+}
+FNR == 1 { if (fname != "") flush(); reset(); fname = FILENAME; sub(/^.*\//, "", fname); sub(/\.txt$/, "", fname) }
+{
+    sub(/\r$/, ""); line = $0; i = index(line, ":"); if (i == 0) next
+    key = substr(line, 1, i - 1); val = substr(line, i + 1); if (substr(val, 1, 1) == " ") val = substr(val, 2)
+    if (key == "call") { split(val, cw, " "); cur = cw[1]; e = cw[2]; sub(/^exit=/, "", e); ex[cur] = e; has[cur] = 1; nout[cur] = 0; next }
+    if (key == "out") { if (cur != "") { nout[cur]++; o[cur, nout[cur]] = val } next }
+    if (key == "err") next
+    if (key == "kind") kind = val
+    else if (key == "origin") origin = val
+    else if (key == "setting") setting = trim(val)
+    else if (key == "token") token = val
+    else if (key == "adapter") adapter = val
+    else if (key == "after") after = val
+    else if (key == "local-epic") LE[++nle] = val
+    else if (key == "local-cycle") LC[++nlc] = val
+    else if (key == "expect") { split(val, cw, " "); wplan = wplan (wplan == "" ? "" : " ") cw[1] "=" cw[2] }
+    else if (key == "expect-stop") wstop = val
+    else if (key == "expect-attach") wattach = val
+    else if (key == "expect-adapter") wad = val
+    else if (key == "expect-trail") wtr = val
+    else if (key == "expect-reason") wre = val
+}
+function flush() {
+    got = "bad-kind"; want = "-"; concl = "-"; created = "-"; lkeys = "-"
+    if (kind == "detect") detect(); else if (kind == "convert") convert()
+    if (concl == "") concl = "-"
+    print fname "\t" kind "\t" got "\t" want "\t" concl "\t" created "\t" lkeys "\t" after
+}
+END { if (fname != "") flush() }'
+fk_dir() { # [조각] → 픽스처 디렉터리의 절대 경로(선언의 첫 토큰 · 선언이 없으면 빈 출력)
+    _fkd=$(dn_names "$TFD_KEY" "${1:-$CONV_TRK}" | head -1)
+    [ -n "$_fkd" ] && printf '%s/%s\n' "$ROOT" "$_fkd"
+    return 0
+}
+fk_files() { # <디렉터리> → 픽스처 경로 한 줄씩(`*.txt` · 한 단계 · 점으로 시작하는 이름 제외 · ordinal 정렬)
+    [ -n "$1" ] || return 0
+    for _fkf in "$1"/*.txt; do [ -f "$_fkf" ] && printf '%s\n' "$_fkf"; done | LC_ALL=C sort
+}
+fk_table() { # <디렉터리> [조각] → 픽스처마다 한 줄「이름 TAB 종류 TAB 낸 결론 TAB 기대 TAB 결론 이름 TAB 만든 키 TAB 목록의 키 TAB 뒤 상태」
+    _fkt=${2:-$CONV_TRK}
+    fk_files "$1" > "$SBX/fk-list.txt"
+    [ -s "$SBX/fk-list.txt" ] || return 0
+    LC_ALL=C awk -v list="$SBX/fk-list.txt" -v steps="$(dn_names "$TDS_KEY" "$_fkt" | LC_ALL=C tr '\n' ' ')" \
+        -v reasons="$(dn_names "$TLR_KEY" "$_fkt" | LC_ALL=C tr '\n' ' ')" -v adapters="$(dn_names "$ADP_KEY" "$_fkt" | LC_ALL=C tr '\n' ' ')" \
+        -v results="$(dn_names "$TCR_KEY" "$_fkt" | LC_ALL=C tr '\n' ' ')" "$FK_AWK" < /dev/null
+}
+fk_sum() { # <표 파일> <mis|uncov|idem|pairs> [종류] [이름 목록] → 걸린 이름(공백으로 가름 · 없으면 none) 또는 pairs의 「짝 수 목록 키를 낸 픽스처 수」
+    LC_ALL=C awk -F '\t' -v mode="$2" -v kd="${3:-}" -v names="${4:-}" '
+        { n++; nm[n] = $1; k[n] = $2; g[n] = $3; w[n] = $4; c[n] = $5; cr[n] = $6; lk[n] = $7; af[n] = $8; at[$1] = n }
+        function add(x) { out = out (out == "" ? "" : " ") x }
+        function setof(s, a,   m, i, t) { split("", a); m = split(s, t, " "); for (i = 1; i <= m; i++) if (t[i] != "-") a[t[i]] = 1 }
+        END {
+            out = ""
+            if (mode == "mis") { for (i = 1; i <= n; i++) if (k[i] == kd && g[i] != w[i]) add(nm[i]) }
+            else if (mode == "uncov") {
+                for (i = 1; i <= n; i++) if (k[i] == kd) { m = split(c[i], t, " "); for (j = 1; j <= m; j++) seen[t[j]] = 1 }
+                m = split(names, t, " "); for (j = 1; j <= m; j++) if (!(t[j] in seen)) add(t[j])
+            }
+            else if (mode == "idem") {
+                for (i = 1; i <= n; i++) {
+                    if (af[i] == "-" || af[i] == "") continue
+                    if (!(af[i] in at)) { add(nm[i]); continue }
+                    j = at[af[i]]; setof(lk[i], before); setof(lk[j], aft); setof(cr[i], made)
+                    bad = 0
+                    for (x in aft) if (!(x in before) && !(x in made)) bad = 1
+                    for (x in made) if (!(x in aft) || (x in before)) bad = 1
+                    if (bad) add(nm[i])
+                }
+            }
+            else if (mode == "pairs") { p = 0; h = 0; for (i = 1; i <= n; i++) { if (af[i] != "-" && af[i] != "") p++; if (lk[i] != "-") h++ } print p " " h; exit }
+            print (out == "" ? "none" : out)
+        }' "$1"
+}
+fk_count() { # <none 또는 공백으로 가른 이름> → 이름 수
+    if [ "$1" = none ]; then echo 0; else printf '%s\n' $1 | grep -c .; fi
+}
+fk_pc() { # <디렉터리> [조각] → ok(디렉터리가 있고 판별 · 변환 픽스처가 하나 이상씩이며 이름 선언 넷이 비지 않았다) · no
+    [ -n "$1" ] && [ -d "$1" ] || { echo no; return 0; }
+    _fkpt=${2:-$CONV_TRK}
+    _fkpd=0; _fkpc=0
+    while IFS= read -r _fkpf; do [ -n "$_fkpf" ] || continue
+        _fkpk=$(LC_ALL=C awk 'NR == 1 { sub(/\r$/, ""); print; exit }' "$_fkpf")
+        case $_fkpk in 'kind: detect') _fkpd=$((_fkpd + 1)) ;; 'kind: convert') _fkpc=$((_fkpc + 1)) ;; esac
+    done <<FKPC
+$(fk_files "$1")
+FKPC
+    for _fkpk in "$TDS_KEY" "$TLR_KEY" "$ADP_KEY" "$TCR_KEY"; do [ -n "$(dn_names "$_fkpk" "$_fkpt")" ] || _fkpd=0; done
+    if [ "$_fkpd" -gt 0 ] && [ "$_fkpc" -gt 0 ]; then echo ok; else echo no; fi
+}
+fk_hygiene() { # <디렉터리> → 위생을 어긴 픽스처 이름(첫 줄이 kind 줄이 아니다 · origin 줄이 정확히 하나가 아니다 · origin이 synthetic도 아니고 레포의 파일도 아니다 · 탭 · 인쇄 가능 ASCII 밖의 바이트 · 여섯 자리 이상 숫자열 · 토큰 · 노드 ID · 아바타 꼴) · 없으면 none
+    fk_files "$1" > "$SBX/fk-hlist.txt"
+    [ -s "$SBX/fk-hlist.txt" ] || { echo none; return 0; }
+    LC_ALL=C awk -v list="$SBX/fk-hlist.txt" -v root="$ROOT" '
+        BEGIN { while ((getline f < list) > 0) { ARGV[ARGC++] = f; nf++; L[nf] = f } out = "" }
+        function fin(   b) { if (cf == "") return; if (bad || norig != 1) { b = cf; sub(/^.*\//, "", b); out = out (out == "" ? "" : " ") b } }
+        FNR == 1 { fin(); cf = FILENAME; seen[cf] = 1; bad = 0; norig = 0; t = $0; sub(/\r$/, "", t); if (t != "kind: detect" && t != "kind: convert") bad = 1 }
+        {
+            s = $0; sub(/\r$/, "", s)
+            if (s ~ /[^\t -~]/) bad = 1
+            if (s ~ /[0-9][0-9][0-9][0-9][0-9][0-9]/) bad = 1
+            if (s ~ /gh[pousr]_[A-Za-z0-9]|github_pat_|glpat-|node_id|avatars[.]githubusercontent|runners_token/) bad = 1
+            if (substr(s, 1, 8) == "origin: ") {
+                norig++; v = substr(s, 9)
+                if (v != "synthetic") { p = root "/" v; if (substr(v, 1, 1) == "/" || index(v, "..") > 0 || (getline z < p) <= 0) bad = 1; close(p) }
+            }
+        }
+        END { fin(); for (i = 1; i <= nf; i++) if (!(L[i] in seen)) { b = L[i]; sub(/^.*\//, "", b); out = out (out == "" ? "" : " ") b } print (out == "" ? "none" : out) }' < /dev/null
+}
+fk_copy() { # <원본 디렉터리> <사본 디렉터리> → 픽스처와 README를 사본에 복사(사본 디렉터리는 새로 만든다)
+    rm -rf "$2"; mkdir -p "$2"
+    [ -n "$1" ] || return 0
+    for _fkcf in "$1"/*.txt "$1"/README.md; do [ -f "$_fkcf" ] && cp "$_fkcf" "$2/"; done
+    return 0
+}
+fk_edit() { # <파일> <줄 머리> <새 줄> → 그 머리로 시작하는 첫 줄을 새 줄로 바꾼다(없으면 끝에 더한다)
+    [ -n "$1" ] && [ -f "$1" ] || return 0
+    LC_ALL=C awk -v h="$2" -v r="$3" '{ sub(/\r$/, "") } !d && index($0, h) == 1 { print r; d = 1; next } { print } END { if (!d) print r }' "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+}
+fk_pick() { # <디렉터리> <줄> <first|all> → 줄 끝 CR을 뗀 줄이 그 줄과 글자 그대로 같은 줄을 가진 픽스처 경로(first면 처음 하나)
+    fk_files "$1" > "$SBX/fk-plist.txt"
+    [ -s "$SBX/fk-plist.txt" ] || return 0
+    LC_ALL=C awk -v list="$SBX/fk-plist.txt" -v h="$2" -v mode="$3" 'BEGIN { while ((getline f < list) > 0) ARGV[ARGC++] = f }
+        { sub(/\r$/, ""); if ($0 == h && !(FILENAME in got)) { got[FILENAME] = 1; print FILENAME; if (mode == "first") exit } }' < /dev/null
+}
+fk_wire() { # <키> → 조각 사본에서 그 선언의 첫 이름을 zzz-wired로 바꾼다(배선 통제 — 이름을 선언에서 읽으면 결론이 따라 바뀐다)
+    _fkwf="$SBX/conv-trk-wire.md"
+    _fkw1=$(dn_names "$1" "$CONV_TRK" | head -1)
+    LC_ALL=C awk -v k="\`$1\`" -v o="$_fkw1" '{ i = index($0, k); if (i > 0 && o != "") { t = substr($0, i + length(k)); j = index(t, " " o); if (j > 0) $0 = substr($0, 1, i + length(k) - 1) substr(t, 1, j) "zzz-wired" substr(t, j + 1 + length(o)) } print }' "$CONV_TRK" > "$_fkwf"
+    printf '%s' "$_fkwf"
+}
+fk_readme_bad() { # <디렉터리> → `rc_readme_bad`를 그 디렉터리에 건 값. 디렉터리가 비면(선언이 없다) 1 — 빈 인자의 `rc_readme_bad`는 보관 디렉터리 전부를 보므로 그대로 넘기면 공허하다
+    if [ -n "$1" ]; then rc_readme_bad "$1"; else echo 1; fi
+}
+cv_stray() { # [루트] → 스킬 문서의 백틱 `cv-` 토큰 가운데 `tracker-convert-results:`의 이름이 아닌 것의 수(`dx_stray`와 같은 꼴)
+    dn_names "$TCR_KEY" "$CONV_TRK" > "$SBX/fk-cv.txt"
+    sk_tokens cv- "${1:-$ROOT}" | { _fkx=0; while IFS= read -r _fkv; do [ -n "$_fkv" ] || continue; LC_ALL=C grep -qxF -- "$_fkv" "$SBX/fk-cv.txt" || _fkx=$((_fkx + 1)); done; echo "$_fkx"; }
+}
+FK_DIR=$(fk_dir)
+if part_on X; then
+fk_table "$FK_DIR" > "$SBX/fk-real.tsv"
+# (X9) 추출 positive-control — 선언이 가리킨 디렉터리가 있고 판별 · 변환 픽스처가 하나 이상씩이며 이름 선언 넷이 비지 않았다.
+chk "X9: 추출 positive-control - 픽스처 디렉터리 · 판별과 변환 픽스처 · 이름 선언 넷이 비지 않았다" "$(fk_pc "$FK_DIR")" "ok"
+# (X10) 픽스처 README가 든 이름과 픽스처 파일 이름이 일대일이다(`rc_readme_bad`를 그 디렉터리에 건다).
+chk "X10: 본 검사 - 픽스처 디렉터리의 README가 든 이름이 픽스처 파일 이름과 같은 집합이다" "$(fk_readme_bad "$FK_DIR")" "0"
+# (X11) 픽스처 위생 — kind 첫 줄 · origin 한 줄(synthetic 또는 레포의 파일) · ASCII · 정제 꼴.
+chk "X11: 본 검사 - 픽스처마다 kind 첫 줄 · origin 한 줄 · ASCII · 정제 꼴(숫자열 · 토큰 · 노드 ID)을 지킨다" "$(fk_hygiene "$FK_DIR")" "none"
+# (X12~X14) 판별 — 상태마다 어댑터 · 거친 갈래 · 사유가 기대와 같고, 선언된 갈래 · 사유가 모두 한 번 이상 결론이 된다.
+chk "X12: 본 검사 - 판별 픽스처마다 참조 구현의 어댑터 · 갈래 · 사유가 기대와 같다" "$(fk_sum "$SBX/fk-real.tsv" mis detect)" "none"
+chk "X13: 본 검사 - tracker-detect-steps의 갈래가 모두 판별 픽스처에서 한 번 이상 결론이 된다" "$(fk_sum "$SBX/fk-real.tsv" uncov detect "$(dn_names "$TDS_KEY" "$CONV_TRK" | LC_ALL=C tr '\n' ' ')")" "none"
+chk "X14: 본 검사 - tracker-local-reasons의 사유가 모두 판별 픽스처에서 한 번 이상 결론이 된다" "$(fk_sum "$SBX/fk-real.tsv" uncov detect "$(dn_names "$TLR_KEY" "$CONV_TRK" | LC_ALL=C tr '\n' ' ')")" "none"
+# (X15 · X16) 변환 — 상태마다 계획 · 멈춤 · 매달기가 기대와 같고, 선언된 결론이 모두 한 번 이상 나온다.
+chk "X15: 본 검사 - 변환 픽스처마다 참조 구현의 계획 · 멈춤 사유와 키 · 매달기가 기대와 같다" "$(fk_sum "$SBX/fk-real.tsv" mis convert)" "none"
+chk "X16: 본 검사 - tracker-convert-results의 결론이 모두 변환 픽스처에서 한 번 이상 나온다" "$(fk_sum "$SBX/fk-real.tsv" uncov convert "$(dn_names "$TCR_KEY" "$CONV_TRK" | LC_ALL=C tr '\n' ' ')")" "none"
+# (X17 · X18) 멱등 — after 줄이 든 픽스처마다 참조 구현이 만든 키 집합이 뒤 상태의 목록에 새로 생긴 키 집합과 같다. X18은 그 짝과 목록 읽기의 positive-control.
+chk "X17: 본 검사 - 첫 변환이 만든 키 집합이 after 상태의 목록에 새로 생긴 키 집합과 같다" "$(fk_sum "$SBX/fk-real.tsv" idem)" "none"
+_fkpr=$(fk_sum "$SBX/fk-real.tsv" pairs)
+chk "X18: 추출 positive-control - after 짝이 하나 이상이고 목록에서 제목 머리를 읽은 픽스처가 하나 이상이다" "$(if [ "${_fkpr% *}" -gt 0 ] && [ "${_fkpr#* }" -gt 0 ]; then echo ok; else echo no; fi)" "ok"
+# (X19) 스킬 문서의 백틱 `cv-` 토큰이 선언된 결론 이름이다(`dx_stray`의 `td-` · `tl-`와 같은 꼴 — 새 이름 선언의 소비처).
+chk "X19: 본 검사 - 스킬 문서의 백틱 cv- 토큰이 모두 tracker-convert-results의 이름이다" "$(cv_stray)" "0"
+# --- 통제(control-reads-delta) — 사본 하나를 바꿔 판정의 반응을 차이로 묻는다 ---
+fk_copy "$FK_DIR" "$SBX/fk-c20"
+_fkf20=$(fk_pick "$SBX/fk-c20" 'kind: detect' first)
+fk_edit "$_fkf20" 'expect-trail:' 'expect-trail: zz-flipped'
+fk_table "$SBX/fk-c20" > "$SBX/fk-c20.tsv"
+chk "X20: 통제 - 판별 픽스처 하나의 기대를 뒤집은 사본에서 판별 불일치가 하나 는다" "$(( $(fk_count "$(fk_sum "$SBX/fk-c20.tsv" mis detect)") - $(fk_count "$(fk_sum "$SBX/fk-real.tsv" mis detect)") ))" "1"
+fk_copy "$FK_DIR" "$SBX/fk-c21"
+_fkf21=$(fk_pick "$SBX/fk-c21" 'kind: convert' first)
+fk_edit "$_fkf21" 'expect-stop:' 'expect-stop: zz-flipped'
+fk_table "$SBX/fk-c21" > "$SBX/fk-c21.tsv"
+chk "X21: 통제 - 변환 픽스처 하나의 기대를 뒤집은 사본에서 변환 불일치가 하나 는다" "$(( $(fk_count "$(fk_sum "$SBX/fk-c21.tsv" mis convert)") - $(fk_count "$(fk_sum "$SBX/fk-real.tsv" mis convert)") ))" "1"
+fk_copy "$FK_DIR" "$SBX/fk-c22"
+_fkr22=$(dn_names "$TLR_KEY" "$CONV_TRK" | tail -1)
+fk_pick "$SBX/fk-c22" "expect-reason: $_fkr22" all | while IFS= read -r _fkf; do [ -n "$_fkf" ] && rm -f "$_fkf"; done
+fk_table "$SBX/fk-c22" > "$SBX/fk-c22.tsv"
+_fkl22=$(dn_names "$TLR_KEY" "$CONV_TRK" | LC_ALL=C tr '\n' ' ')
+chk "X22: 통제 - 마지막 사유로 끝나는 픽스처를 지운 사본에서 결론이 되지 않는 사유가 하나 는다" "$(( $(fk_count "$(fk_sum "$SBX/fk-c22.tsv" uncov detect "$_fkl22")") - $(fk_count "$(fk_sum "$SBX/fk-real.tsv" uncov detect "$_fkl22")") ))" "1"
+fk_copy "$FK_DIR" "$SBX/fk-c23"
+_fkf23=$(fk_files "$SBX/fk-c23" | while IFS= read -r _fkf; do if LC_ALL=C awk '{ sub(/\r$/, "") } /^after: / && $0 != "after: -" { f = 1 } END { exit !f }' "$_fkf"; then printf '%s\n' "$_fkf"; break; fi; done)
+printf '%s\n' 'local-epic: E9 open pointer=- E9 - An extra epic' >> "$_fkf23"
+fk_table "$SBX/fk-c23" > "$SBX/fk-c23.tsv"
+chk "X23: 통제 - after 짝의 첫 픽스처에 옮길 에픽 하나를 더한 사본에서 멱등 불일치가 하나 는다" "$(( $(fk_count "$(fk_sum "$SBX/fk-c23.tsv" idem)") - $(fk_count "$(fk_sum "$SBX/fk-real.tsv" idem)") ))" "1"
+# (X24~X26) 배선 통제 — 선언의 첫 이름을 바꾼 조각 사본으로 돌리면 결론이 따라 바뀌어 불일치가 는다(이름을 선언에서 읽는다).
+fk_table "$FK_DIR" "$(fk_wire "$TCR_KEY")" > "$SBX/fk-c24.tsv"
+chk "X24: 통제 - tracker-convert-results의 첫 이름을 바꾼 조각 사본에서 변환 불일치가 는다" "$(if [ "$(fk_count "$(fk_sum "$SBX/fk-c24.tsv" mis convert)")" -gt "$(fk_count "$(fk_sum "$SBX/fk-real.tsv" mis convert)")" ]; then echo up; else echo same; fi)" "up"
+fk_table "$FK_DIR" "$(fk_wire "$TDS_KEY")" > "$SBX/fk-c25.tsv"
+chk "X25: 통제 - tracker-detect-steps의 첫 이름을 바꾼 조각 사본에서 판별 불일치가 는다" "$(if [ "$(fk_count "$(fk_sum "$SBX/fk-c25.tsv" mis detect)")" -gt "$(fk_count "$(fk_sum "$SBX/fk-real.tsv" mis detect)")" ]; then echo up; else echo same; fi)" "up"
+fk_table "$FK_DIR" "$(fk_wire "$TLR_KEY")" > "$SBX/fk-c26.tsv"
+chk "X26: 통제 - tracker-local-reasons의 첫 이름을 바꾼 조각 사본에서 판별 불일치가 는다" "$(if [ "$(fk_count "$(fk_sum "$SBX/fk-c26.tsv" mis detect)")" -gt "$(fk_count "$(fk_sum "$SBX/fk-real.tsv" mis detect)")" ]; then echo up; else echo same; fi)" "up"
+# (X27) 통제 — tracker-fake-dir 선언 줄을 지운 조각 사본에서는 디렉터리를 찾지 못해 positive-control이 붉다(실물은 ok).
+LC_ALL=C grep -vF "\`$TFD_KEY\`" "$CONV_TRK" > "$SBX/conv-trk-nofake.md"
+chk "X27: 통제 - tracker-fake-dir 선언을 지운 조각 사본에서 픽스처 positive-control이 no다" "$(fk_pc "$(fk_dir "$SBX/conv-trk-nofake.md")" "$SBX/conv-trk-nofake.md")|$(fk_pc "$FK_DIR")" "no|ok"
+# (X28) 통제 — 선언에 없는 cv- 토큰 하나를 더한 스킬 사본에서 X19의 수가 하나 는다.
+rm -rf "$SBX/fk-sk"; mkdir -p "$SBX/fk-sk"; cp -R "$ROOT/skills" "$SBX/fk-sk/"
+printf '%s\n' '`cv-zz-fixture`' >> "$SBX/fk-sk/skills/convert/SKILL.md"
+chk "X28: 통제 - 선언에 없는 cv- 토큰을 더한 스킬 사본에서 걸린 토큰이 하나 는다" "$(( $(cv_stray "$SBX/fk-sk") - $(cv_stray) ))" "1"
+# (X29) 통제 — 비-ASCII 바이트 하나 · 여섯 자리 숫자열 하나를 든 픽스처 둘을 더한 사본에서 위생 위반이 둘 는다.
+fk_copy "$FK_DIR" "$SBX/fk-c29"
+printf 'kind: detect\norigin: synthetic\nsetting: caf\303\251\n' > "$SBX/fk-c29/zz-nonascii.txt"
+printf 'kind: detect\norigin: synthetic\nsetting: 1234567\n' > "$SBX/fk-c29/zz-digits.txt"
+chk "X29: 통제 - 비-ASCII · 여섯 자리 숫자열 픽스처 둘을 더한 사본에서 위생 위반이 둘 는다" "$(( $(fk_count "$(fk_hygiene "$SBX/fk-c29")") - $(fk_count "$(fk_hygiene "$FK_DIR")") ))" "2"
+# (X30) 통제 — README에 없는 픽스처 하나를 더한 사본에서 X10의 수가 하나 는다.
+fk_copy "$FK_DIR" "$SBX/fk-c30"
+printf 'kind: detect\norigin: synthetic\nsetting: -\n' > "$SBX/fk-c30/zz-extra.txt"
+chk "X30: 통제 - README에 없는 픽스처 하나를 더한 사본에서 README 대응 위반이 하나 는다" "$(( $(fk_readme_bad "$SBX/fk-c30") - $(fk_readme_bad "$FK_DIR") ))" "1"
 fi
 
 # --- 선언 판정 등록표의 케이스 행 (M86) — 정의는 맨 위 공용 헬퍼 구획에 있다 ----------------

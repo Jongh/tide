@@ -1,0 +1,33 @@
+# M110-T06 setup: local copy built with git archive HEAD (docs + .tide) of the source repo at v2.71.0 (commit ca25682); docs/milestones/M110.md is not in HEAD so not copied. Added docs/epics/E7.md (copy only). Set .tide/tracker to github (connected).
+
+$ git init -q && git config user.name probe && git config user.email MAIL && git config core.autocrlf false && git remote add origin https://github.com/placeholder-user/시험레포.git && git remote get-url origin
+https://github.com/placeholder-user/시험레포.git
+[exit 0]
+
+$ printf 'github\n' > .tide/tracker && cat .tide/tracker && cat .tide/release-mode .tide/autonomy
+github
+pr
+continuous
+[exit 0]
+
+$ ls docs/milestones | wc -l; ls docs/milestones | sed 's/[^0-9]//g' | sort -n | tail -1; ls docs/epics
+109
+109
+E1.md
+E2.md
+E3.md
+E4.md
+E5.md
+E7.md
+[exit 0]
+
+$ head -1 docs/epics/E7.md; grep -m1 status docs/epics/E7.md
+# E7 — new local epic written after connecting
+- status: open
+[exit 0]
+
+$ git add -A >/dev/null 2>&1 && git commit -q -m 'copy of plan docs at v2.71.0' && git tag v2.71.0 && git log --oneline | head -1 && git tag
+COMMIT copy of plan docs at v2.71.0
+v2.71.0
+[exit 0]
+

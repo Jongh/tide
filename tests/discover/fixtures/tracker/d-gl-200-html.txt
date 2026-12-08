@@ -1,0 +1,12 @@
+kind: detect
+origin: docs/reports/M105-recordings/detect-01-200-html.txt
+setting: gitlab
+token: set
+call: git-remote exit=0
+out: http://gitlab.example:7000/placeholder1/project.git
+call: gl-version exit=0
+out: <html><body>Welcome to nginx!</body></html>
+out: 200
+expect-adapter: local
+expect-trail: td-explicit td-remote td-local
+expect-reason: tl-unsupported

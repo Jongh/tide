@@ -1,0 +1,8 @@
+kind: detect
+origin: docs/reports/M99-recordings/detect-10-remote-url-none.err.txt
+setting: github
+call: git-remote exit=2
+err: error: No such remote 'origin'
+expect-adapter: local
+expect-trail: td-explicit td-remote td-local
+expect-reason: tl-unsupported

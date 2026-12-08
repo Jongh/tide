@@ -1,0 +1,32 @@
+kind: convert
+origin: docs/reports/M109-recordings/m9.txt
+adapter: github
+setting: -
+local-epic: E1 open pointer=#1 E1 - Keep the flow across sessions
+local-epic: E2 open pointer=#2 E2 - Plans live in the tracker
+local-epic: E3 closed pointer=- E3 - A retired direction
+local-cycle: M1 unreleased epic=- pointer=- M1 - Before the release mark
+local-cycle: M2 released epic=E1 pointer=- M2 - First cycle with a release mark
+local-cycle: M3 unreleased epic=E2 pointer=#3 M3 - Convert the open plan
+local-cycle: M4 unreleased epic=E3 pointer=#4 M4 - Draft under a closed epic
+call: list-epic exit=0
+out: [{"number":2,"state":"OPEN","title":"E2 - Plans live in the tracker"},{"number":1,"state":"OPEN","title":"E1 - Keep the flow across sessions"}]
+call: list-cycle exit=0
+out: [{"number":4,"state":"OPEN","title":"M4 - Draft under a closed epic"},{"number":3,"state":"OPEN","title":"M3 - Convert the open plan"}]
+call: view-1 exit=0
+out: {"number":1,"state":"OPEN","title":"E1 - Keep the flow across sessions"}
+call: view-2 exit=0
+out: {"number":2,"state":"OPEN","title":"E2 - Plans live in the tracker"}
+call: view-3 exit=0
+out: {"number":3,"state":"OPEN","title":"M3 - Convert the open plan"}
+call: view-4 exit=0
+out: {"number":4,"state":"OPEN","title":"M4 - Draft under a closed epic"}
+call: sub-issues-2 exit=0
+out: 3
+expect-stop: -
+expect: E1 cv-exists
+expect: E2 cv-exists
+expect: M3 cv-exists
+expect: M4 cv-exists
+expect-attach: -
+after: -
