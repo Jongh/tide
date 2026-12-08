@@ -1,0 +1,18 @@
+# M111 T07 rf-142 run2 - 3 trials, same commands, seconds measured with awk from date +%s.%N
+# since_create_s = seconds from create command return to the start of that poll
+trial=1 create_rc=0 issue=25 create_s=1.0
+  poll=1 list_rc=0 since_create_s=0.1 contains=0 latest=M9105
+  poll=2 list_rc=0 since_create_s=2.3 contains=0 latest=M9105
+  poll=3 list_rc=0 since_create_s=4.2 contains=0 latest=M9105
+  poll=4 list_rc=0 since_create_s=6.2 contains=1 latest=M9106
+trial=1 found=1
+trial=2 create_rc=0 issue=26 create_s=1.0
+  poll=1 list_rc=0 since_create_s=0.1 contains=0 latest=M9106
+  poll=2 list_rc=0 since_create_s=2.2 contains=0 latest=M9106
+  poll=3 list_rc=0 since_create_s=4.2 contains=1 latest=M9107
+trial=2 found=1
+trial=3 create_rc=0 issue=27 create_s=1.2
+  poll=1 list_rc=0 since_create_s=0.1 contains=0 latest=M9107
+  poll=2 list_rc=0 since_create_s=2.1 contains=0 latest=M9107
+  poll=3 list_rc=0 since_create_s=4.1 contains=1 latest=M9108
+trial=3 found=1

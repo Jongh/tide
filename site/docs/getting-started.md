@@ -73,7 +73,7 @@ cp -r skills/* ~/.claude/skills/
   `/tide:debug "증상"`으로 세션을 열어 발견과 수정을 누적합니다. `/tide:debug done`으로 닫으면
   `docs/reports/debug-{N}.md` 보고서 하나가 남습니다. 해당 판정이 리뷰 판정을 대신하므로 곧바로
   `/tide:release`로 이어집니다. 이 경우에도 git 작업은 하지 않습니다.
-- `/tide:convert`: 로컬 문서로 쌓아 온 열린 계획을 이슈 트래커(지금은 GitHub)로 옮길 때 씁니다. 만들 항목을
+- `/tide:convert`: 로컬 문서로 쌓아 온 열린 계획을 이슈 트래커(GitHub · GitLab)로 옮길 때 씁니다. 만들 항목을
   먼저 보여 드리고 승인하신 뒤에만 쓰며, 다시 돌려도 이미 옮긴 것은 만들지 않습니다.
 
 각 커맨드의 인자와 산출물은 [커맨드 레퍼런스](commands.md)를 참고하시면 됩니다.

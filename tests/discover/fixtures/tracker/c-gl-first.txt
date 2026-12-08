@@ -1,0 +1,33 @@
+kind: convert
+origin: synthetic
+adapter: gitlab
+setting: -
+local-epic: E1 open pointer=- E1 - Keep the flow across sessions
+local-epic: E2 open pointer=- E2 - Plans live in the tracker
+local-epic: E3 closed pointer=- E3 - A retired direction
+local-cycle: M1 unreleased epic=- pointer=- M1 - Before the release mark
+local-cycle: M2 released epic=E1 pointer=- M2 - First cycle with a release mark
+local-cycle: M3 unreleased epic=E2 pointer=- M3 - Convert the open plan
+local-cycle: M4 unreleased epic=E3 pointer=- M4 - Draft under a closed epic
+call: list-epic exit=0
+out: HTTP/1.1 200 OK
+out: Content-Type: application/json
+out: X-Next-Page:
+out: X-Page: 1
+out:
+out: []
+call: list-cycle exit=0
+out: HTTP/1.1 200 OK
+out: Content-Type: application/json
+out: X-Next-Page:
+out: X-Page: 1
+out:
+out: []
+expect-stop: -
+expect: E1 cv-create
+expect: E2 cv-create
+expect: M3 cv-create
+expect: M4 cv-create
+expect-attach: M3>E2
+expect-pointer: E1 E2 M3 M4
+after: c-gl-full
