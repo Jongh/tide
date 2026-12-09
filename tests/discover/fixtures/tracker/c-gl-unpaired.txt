@@ -1,28 +1,24 @@
 kind: convert
-origin: synthetic
+origin: docs/reports/M111-recordings/t08-s1-history-cycle.json
 adapter: gitlab
 setting: -
-local-epic: E1 open pointer=- E1 - Keep the flow across sessions
-local-epic: E2 open pointer=- E2 - Plans live in the tracker
-local-epic: E3 closed pointer=- E3 - A retired direction
-local-cycle: M1 unreleased epic=- pointer=- M1 - Before the release mark
-local-cycle: M2 released epic=E1 pointer=- M2 - First cycle with a release mark
-local-cycle: M3 unreleased epic=E2 pointer=- M3 - Convert the open plan
-local-cycle: M4 unreleased epic=E3 pointer=- M4 - Draft under a closed epic
+local-epic: E2 open pointer=- E2 - Conversion measurement epic: plan moved to GitLab
+local-cycle: M8 unreleased epic=E2 pointer=- M8 - Finished cycle: greeting format cleanup
+local-cycle: M9 unreleased epic=E2 pointer=- M9 - Draft cycle: multilingual greeting prep
 call: list-epic exit=0
 out: HTTP/1.1 200 OK
 out: Content-Type: application/json
 out: X-Next-Page:
 out: X-Page: 1
 out:
-out: []
+out: [{"id":93,"iid":14,"project_id":1,"title":"E1 - Polish the greeting feature","state":"opened","labels":["tide:epic"]},{"id":86,"iid":7,"project_id":1,"title":"E1 - Test epic","state":"closed","labels":["tide:epic"]}]
 call: list-cycle exit=0
 out: HTTP/1.1 200 OK
 out: Content-Type: application/json
 out: X-Next-Page:
 out: X-Page: 1
 out:
-out: [{"id":21,"iid":1,"project_id":7,"title":"M9 - Legacy cycle unknown to local","state":"closed"}]
-expect-stop: cv-unpaired M9
+out: [{"id":101,"iid":22,"project_id":1,"title":"M7 - Trim zero-width spaces around names and document the rule","state":"closed","labels":["tide:cycle"]},{"id":100,"iid":21,"project_id":1,"title":"M6 - Greeting argument and name input cleanup","state":"closed","labels":["tide:cycle"]},{"id":91,"iid":12,"project_id":1,"title":"M5 - PowerShell 5.1 create: quotes & 100% #tag","state":"closed","labels":["tide:cycle"]},{"id":87,"iid":8,"project_id":1,"title":"M4 - Write measurement: Korean & special #chars + plus = 100%","state":"closed","labels":["tide:cycle"]},{"id":85,"iid":6,"project_id":1,"title":"M3 - Test cycle with a missing section","state":"closed","labels":["tide:cycle"]},{"id":84,"iid":5,"project_id":1,"title":"M2 - Second test cycle","state":"closed","labels":["tide:cycle"]},{"id":83,"iid":4,"project_id":1,"title":"M1 - First test cycle","state":"closed","labels":["tide:cycle"]}]
+expect-stop: cv-unpaired E1 M1 M2 M3 M4 M5 M6 M7
 expect-attach: -
 after: -

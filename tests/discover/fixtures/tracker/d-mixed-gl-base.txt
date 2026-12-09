@@ -1,0 +1,15 @@
+kind: detect
+origin: docs/reports/M104-recordings/detect-15-origin-forms.out.txt
+setting: local gitlab http://gitlab.example:7000
+token: set
+call: git-remote exit=0
+out: ssh://git@gitlab.example:7002/placeholder1/project.git
+call: gl-version exit=0
+out: {"version":"14.9.3","revision":"ec11aba56f1"}
+out: 200
+call: gl-project exit=0
+out: 200
+expect-adapter: local
+expect-trail: td-explicit td-local
+expect-reason: tl-forced
+expect-intake: gitlab

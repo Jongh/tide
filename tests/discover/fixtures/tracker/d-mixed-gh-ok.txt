@@ -1,0 +1,21 @@
+kind: detect
+origin: docs/reports/M99-recordings/detect-04-repo-view-ok.out.txt
+setting: local github
+call: git-remote exit=0
+out: https://github.com/placeholder1/project.git
+call: gh-version exit=0
+out: gh version 2.94.0 (2026-06-10)
+out: https://github.com/cli/cli/releases/tag/v2.94.0
+call: gh-auth-status exit=0
+out: github.com
+out:   + Logged in to github.com account placeholder1 (keyring)
+out:   - Active account: true
+out:   - Git operations protocol: https
+out:   - Token: TOKEN-MASKED
+out:   - Token scopes: SCOPES-MASKED
+call: gh-repo-view exit=0
+out: {"isPrivate":true,"nameWithOwner":"placeholder1/project","viewerPermission":"ADMIN"}
+expect-adapter: local
+expect-trail: td-explicit td-local
+expect-reason: tl-forced
+expect-intake: github

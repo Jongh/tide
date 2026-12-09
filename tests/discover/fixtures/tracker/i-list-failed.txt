@@ -1,0 +1,7 @@
+kind: intake
+origin: docs/reports/M112-recordings/t07-intake-unauth.err.txt
+setting: local github
+local-cycle: M112 unreleased epic=E1 pointer=- M112 - Plans stay local and only intake reads the tracker
+call: rd-intake-open exit=1
+err: HTTP 401: Bad credentials (https://api.github.com/graphql)
+expect-intake: ia-list-failed

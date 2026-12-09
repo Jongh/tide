@@ -22,7 +22,7 @@ M21 **오케스트레이션 발견성**의 **결정적 핵심**과, 그와 같�
 > 선언 줄 **위**에 같은 토큰이 든 줄이 있으면 추출이 그 줄로 가고 `F36`(M93 전 `F1b`)·`F18`이 0을 낸다(M64-T03
 > 구현 중 실측으로 한 번 그렇게 붉었다). 선언 줄 **아래**의 산문은 무해하다.
 
-**현재 케이스 수 (cases: 1041)** — Part A 7 + Part B 14 + Part C 37 + Part D 20 + Part E 26 + Part F 186 + Part G 37 + Part H 18 + Part I 20 + Part J 6 + Part K 25 + Part L 13 + Part M 28 + Part N 63 + Part O 130 + Part P 47 + Part Q 5 + Part R 5 + Part S 73 + Part T 7 + Part U 7 + Part V 73 + Part W 162 + Part X 32.
+**현재 케이스 수 (cases: 1063)** — Part A 7 + Part B 14 + Part C 37 + Part D 20 + Part E 26 + Part F 186 + Part G 37 + Part H 18 + Part I 20 + Part J 6 + Part K 25 + Part L 13 + Part M 28 + Part N 63 + Part O 130 + Part P 47 + Part Q 5 + Part R 5 + Part S 73 + Part T 7 + Part U 7 + Part V 73 + Part W 162 + Part X 54.
 `run.sh` @ **dash**(우분투 `/bin/sh`) · `run.sh` @ **bash**(Git Bash) · `run.ps1` @ **Windows
 PowerShell 5.1** · `run.ps1` @ **pwsh 7** — **네 실행 환경 모두** 같은 수, FAIL 0.
 "양 셸 동일"로만 적지 않는다. 두 축이 그 표현 뒤에 숨어 있었다: ⑴ `.ps1`은 **런타임에 따라** 다르게
@@ -2483,24 +2483,27 @@ Part W 합계 **162**.
 > 둘로 쪼개 각 줄이 일부만 담으면 지나간다. 술어를 세 라운드에 걸쳐 좁혀 온 자리의 **현재 잔여**이며,
 > 규약이 같은 경계를 자기 절 안에 적는다.
 
-### Part X — 트래커 가짜 어댑터: 녹화 응답으로 판별 · 변환의 참조 구현을 문다 (M110 · M111, sh·ps1 동일, 32 케이스)
+### Part X — 트래커 가짜 어댑터: 녹화 응답으로 판별 · 변환 · 유입의 참조 구현을 문다 (M110 · M111 · M112, sh·ps1 동일, 54 케이스)
 
 **하니스가 실제 트래커에 닿지 않고 트래커 계약을 문다.** 계약은 `docs/conventions-tracker.md`의 "가짜 어댑터" 절이다 — 실행 단위는 두 러너 안의 참조 구현이고(사용자 결정 2026-12-07),
 스킬은 바뀌지 않는다. 픽스처의 자리는 그 절의 `tracker-fake-dir:` 선언이 든 디렉터리이고, 꼴(열쇠 · 호출 이름)과 상태마다의 원천 · 기대 · 정제 표는 그 디렉터리의 `README.md`가 단일 원본이다.
-참조 구현은 `run.sh`의 awk 프로그램 하나(`FK_AWK`)와 `run.ps1`의 `FkDetect` · `FkConvert`다. 갈래 · 사유 · 어댑터 · 결론의 이름은 선언(`tracker-detect-steps:` · `tracker-local-reasons:` · `tracker-adapters:` · `tracker-convert-results:`)에서 읽어 **자리 차례로** 쓴다 —
-러너에 이름 목록이 없다. 그래서 선언의 이름을 바꾸면 결론이 따라 바뀌고 픽스처의 기대(이름으로 적었다)와 갈려 붉다(`X24`~`X26`이 그 배선을 묻는다).
+참조 구현은 `run.sh`의 awk 프로그램 하나(`FK_AWK`)와 `run.ps1`의 `FkDetect` · `FkConvert` · `FkIntake`(M112)다. 갈래 · 사유 · 어댑터 · 결론 · 유입 항목 · 유입 알림 · 라벨의 이름은 선언(`tracker-detect-steps:` · `tracker-local-reasons:` · `tracker-adapters:` · `tracker-convert-results:` · `tracker-intake-items:` · `tracker-intake-alerts:` · `tracker-labels:`)에서 읽어 **자리 차례로** 쓴다 —
+러너에 이름 목록이 없다. 그래서 선언의 이름을 바꾸면 결론이 따라 바뀌고 픽스처의 기대(이름으로 적었다)와 갈려 붉다(`X24`~`X26` · `X46`이 그 배선을 묻는다).
 
 **상태 목록** — 판별: `d-unset` · `d-forced` · `d-bad-value` · `d-gh-ok` · `d-gh-no-origin` · `d-gh-wrong-host` · `d-gh-listed-host` · `d-gh-no-gh` · `d-gh-unauth` · `d-gh-denied` · `d-gl-ok` · `d-gl-ssh-base` · `d-gl-ssh-nobase` ·
-`d-gl-no-token` · `d-gl-401` · `d-gl-502` · `d-gl-unreachable` · `d-gl-200-html` · `d-gl-github-host` · `d-gl-old-version` · `d-gl-project-404` · `d-gl-project-403` · `d-gl-no-origin`.
+`d-gl-no-token` · `d-gl-401` · `d-gl-502` · `d-gl-unreachable` · `d-gl-200-html` · `d-gl-github-host` · `d-gl-old-version` · `d-gl-project-404` · `d-gl-project-403` · `d-gl-no-origin` ·
+섞인 꼴(M112): `d-mixed-gh-ok` · `d-mixed-gh-unauth` · `d-mixed-gl-ok` · `d-mixed-gl-base` · `d-mixed-bad-word` · `d-mixed-local-local` · `d-extra-word` · `d-gl-extra` · `d-mixed-gh-extra` · `d-mixed-gl-extra`(뒤의 셋은 재작업 2 — 남는 낱말 거절의 세 갈래마다 하나).
 변환: `c-first`(빈 트래커 · 첫 변환) · `c-interrupted`(끊긴 트래커) · `c-full`(모두 옮긴 트래커 · 다시 돌림) · `c-attach-missing` · `c-pointer-lag`(목록 지연을 한 줄이 메운다 — M109의 지연 교훈) · `c-pointer-bad` ·
 `c-unpaired`(로컬에 문서가 없는 키) · `c-title-diff`(같은 키 · 다른 제목) · `c-title-same` · `c-connected-beyond`(연결된 레포의 로컬 최대 초과 — 멈추지 않는다) · `c-unconnected-beyond` · `c-dup-head`(같은 머리 둘) · `c-stop-order` ·
-`c-list-failed`(목록 읽기 실패 — M111 · `rf-148`) · `c-nothing-pointer`(「만들 것 없음」에 한 줄이 빠진 문서 — M111 · `rf-147`) · GitLab 꼴(M111 · 모두 합성): `c-gl-first`(빈 프로젝트의 첫 변환) · `c-gl-full`(다시 돌림 · 두 쪽 목록 · 링크 매달림) · `c-gl-unpaired`(전제 검사 멈춤) · `c-gl-list-failed`(목록 401) · `c-gl-pointer-bad`(직접 읽기 404 · 제목 머리 다름) · `c-gl-attach-missing`(링크에 사이클 `iid` 없음 — 둘은 M111 리뷰).
+`c-list-failed`(목록 읽기 실패 — M111 · `rf-148`) · `c-nothing-pointer`(「만들 것 없음」에 한 줄이 빠진 문서 — M111 · `rf-147`) · GitLab 꼴(M111): `c-gl-first`(첫 변환) · `c-gl-rerun`(다시 돌림 — M112) · `c-gl-full`(다시 돌림 · 두 쪽 목록 · 링크 매달림) · `c-gl-unpaired`(전제 검사 멈춤) · `c-gl-list-failed`(목록 401) · `c-gl-pointer-bad`(직접 읽기 404 · 제목 머리 다름) · `c-gl-attach-missing`(링크에 사이클 `iid` 없음 — 둘은 M111 리뷰) — `c-gl-first` · `c-gl-rerun` · `c-gl-unpaired`는 M111 T08 녹화가 원천이다(M112 · `rf-153`) ·
+매달림 읽기 실패(M112 · `rf-150`): `c-attach-read-failed` · `c-gl-attach-read-failed`.
+유입(M112): `i-open-all`(이 저장소의 녹화) · `i-absorb-filter`(라벨 · 흡수 구획 · 릴리즈 표지) · `i-list-failed`(틀린 토큰의 녹화) · `i-not-array`.
 
 **판별 절차 표의 칸과 참조 구현의 대응** — 표는 조각의 「판별 절차」(표지 `<!-- tracker-detect-table -->`)다. 결론은 어댑터 · 거친 갈래의 차례(`trail`) · 사유 셋이다.
 
 | 표의 칸 | 참조 구현(`FK_AWK`의 `detect()` · `FkDetect`) |
 |---|---|
-| `td-explicit` 확인하는 법 | 픽스처의 `setting` 줄. `-`면 첫 사유(`tl-unset`) · 첫 낱말이 첫 어댑터(`local`)면 둘째 사유(`tl-forced`) · 어댑터 이름이 아니면 셋째 사유(`tl-unsupported`). `gitlab`이면 둘째 낱말이 기준 URL |
+| `td-explicit` 확인하는 법 | 픽스처의 `setting` 줄. `-`면 첫 사유(`tl-unset`) · 첫 낱말이 첫 어댑터(`local`)면 둘째 사유(`tl-forced`) · 어댑터 이름이 아니면 셋째 사유(`tl-unsupported`). `gitlab`이면 둘째 낱말이 기준 URL. 남는 낱말(`github` 뒤 둘째 · `gitlab` 뒤 셋째)은 `tl-unsupported`. 첫 낱말이 `local`이고 둘째 낱말이 있으면 그것이 유입 어댑터다(M112) — `local`이거나 어댑터 이름이 아니거나 낱말이 남으면 `tl-unsupported`, 아니면 계획은 `tl-forced`이고 유입 어댑터를 아래 `td-remote` · `td-reach`로 따로 판별해 넷째 결론(`expect-intake`)으로 낸다(`probe()` · `FkProbe`) |
 | `td-remote` 확인하는 법 · `github` | `git-remote` 호출이 0이 아니거나 출력이 없으면 `tl-unsupported`. 호스트가 `github.com`이거나 `gh-auth-status` 출력의 한 줄(앞뒤 공백을 벗긴)과 같으면 통과, 아니면 `tl-unsupported` |
 | `td-remote` 확인하는 법 · `gitlab` | 기준 URL이 없으면 `origin`이 `http` · `https`일 때 스킴 · 호스트 · 포트, SSH · SCP 꼴이면 `tl-unsupported`. 토큰이 `set`이 아니면 `tl-unauth`(부르지 않는다). `gl-version` 종료 코드가 0이 아니면 `tl-no-response`. 마지막 줄(응답 코드)이 200이고 본문에 `version` 필드가 있으면 통과 · 200에 필드가 없으면 `tl-unsupported` · 401이면 `tl-unauth` · 5xx면 `tl-no-response` · 그 밖은 `tl-unsupported` |
 | `td-reach` 확인하는 법 · `github` | `gh-version` · `gh-auth-status` · `gh-repo-view`를 차례로 — 처음 실패한 것이 `tl-no-response` · `tl-unauth` · `tl-denied`. 다 통과하면 `github` |
@@ -2509,17 +2512,22 @@ Part W 합계 **162**.
 
 표가 조건을 적지 않은 칸 셋은 구현이 정했다 — `td-reach`의 `gitlab` 401(표는 `tl-unauth`를 조건 없이 든다) · 그 자리의 5xx와 그 밖의 코드(`td-remote`의 `/version`과 같은 꼴로 읽었다) · `gh repo view` 실패의 사유(종료 코드로는 「응답 없음」을 가르지 못해 늘 `tl-denied`).
 변환은 「변환」 소절의 문장을 차례대로 옮겼다 — 옮길 대상(열린 에픽 · 표지 도입 번호 이상의 미릴리즈 사이클 — 도입 번호는 `ms-min-mark`만, 표지가 하나도 없으면 전부) · 짝(라벨 목록의 제목 머리 · 옮긴 로컬 문서의 한 줄을 `view-{번호}`로 읽은 머리) ·
-목록 실패(두 목록 가운데 하나라도 호출이 없거나 종료 코드가 0이 아니거나 꼴로 읽지 못하면 `cv-list-failed` — 어떤 멈춤보다 앞) ·
-전제 검사(연결 설정이 그 어댑터를 적은 레포에서만 로컬 최대보다 큰 사이클 키를 뺀다) · 멈춤 다섯의 차례(`cv-list-failed` · `cv-pointer-bad` · `cv-unpaired` · `cv-title-diff` · `cv-dup-head` — 앞의 것으로 멈추고 키를 번호 차례로 · 같은 머리는 번호가 다른 이슈로 센다) · 계획(`cv-create` · `cv-exists`) ·
+목록 실패(두 목록 가운데 하나라도 호출이 없거나 종료 코드가 0이 아니거나 꼴로 읽지 못하면 `cv-list-failed` — 어떤 멈춤보다 앞) · 매달림 읽기 실패(짝이 선 사이클의 매달림 호출이 없거나 종료 코드가 0이 아니거나 GitLab 응답 코드가 200이 아니면 `cv-attach-failed` — 멈춤 가운데 마지막 · M112) ·
+전제 검사(연결 설정이 그 어댑터를 적은 레포에서만 로컬 최대보다 큰 사이클 키를 뺀다) · 멈춤 여섯의 차례(`cv-list-failed` · `cv-pointer-bad` · `cv-unpaired` · `cv-title-diff` · `cv-dup-head` · `cv-attach-failed` — 앞의 것으로 멈추고 키를 번호 차례로 · 같은 머리는 번호가 다른 이슈로 센다) · 계획(`cv-create` · `cv-exists`) ·
 매달기(이번에 만드는 사이클 · 에픽은 매단다 · 둘 다 있으면 매달림 읽기에 사이클 번호가 없을 때만 · 매달 에픽 이슈가 없고 옮기지도 않는 에픽이면 매달지 않는다) · 한 줄을 쓸 문서(옮길 대상 가운데 한 줄이 없는 문서 전부 — 「만들 것 없음」이어도 같다).
+유입은 조각 「유입만 연결」의 「후보에서 빼기」를 옮겼다(M112 · GitHub 꼴만) — 후보 목록 호출은 `tracker-intake-items:`의 첫 이름이고, 읽지 못하면(호출 없음 · 종료 코드 · 배열이 아님) `tracker-intake-alerts:`의 둘째 이름이다. 읽으면 바깥 객체마다(중괄호 깊이로 자른다 — 라벨은 안쪽 객체다) `tracker-labels:`의 이름을 라벨로 가진 것과, `unreleased`인 `local-cycle`의 `local-absorb`가 든 번호를 빼고 남은 번호를 작은 차례로 낸다(`intake()` · `FkIntake`).
 응답의 꼴은 픽스처의 `adapter`가 고른다(`tracker-adapters:`의 셋째 이름이면 GitLab 꼴) — GitLab은 목록의 상태 줄(200) · 헤더 · 빈 줄 뒤 배열 본문 · `X-Next-Page`의 다음 쪽 호출 · 번호 `iid`, 직접 읽기와 매달림(`links-{에픽 iid}`)은 마지막 줄의 응답 코드 200이다(`FK_AWK`의 `listbody()` · `viewtitle()` · `linked()` · `FkListBody` · `FkViewTitle` · `FkLinked`).
 
 **검증**: 등록표 행 `X1`~`X8`(`tracker-fake-dir:`의 줄 수 · 꼬리 금지 구분자, `tracker-convert-results:`의 줄 수 · 꼬리 금지 구분자 · 이름 유일 · 정의 하나 · 고아 정의 0 · 정의 차례) +
-`X9`(추출 positive-control — 선언이 가리킨 디렉터리 · 판별과 변환 픽스처 · 이름 선언 넷) · `X10`(픽스처 README의 이름 대응 — `rc_readme_bad` · `RcReadmeBad`를 그 디렉터리에 건다) · `X11`(픽스처 위생 — kind 첫 줄 · origin 한 줄과 그 실재 · ASCII · 정제 꼴) +
+`X9`(추출 positive-control — 선언이 가리킨 디렉터리 · 판별 · 변환 · 유입 픽스처 · 이름 선언 여섯 — 유입 픽스처와 선언 둘은 M112가 더했다) · `X10`(픽스처 README의 이름 대응 — `rc_readme_bad` · `RcReadmeBad`를 그 디렉터리에 건다) · `X11`(픽스처 위생 — kind 첫 줄 · origin 한 줄과 그 실재 · ASCII · 정제 꼴) +
 `X12`~`X14`(판별 — 상태마다 기대와 같음 · 갈래 덮음 · 사유 덮음) · `X15` · `X16`(변환 — 상태마다 기대와 같음 · 결론 덮음) · `X17`(멱등 — `after` 줄이 든 픽스처마다 만든 키 집합 = 뒤 상태의 목록에 새로 생긴 키 집합) · `X18`(그 짝과 목록 읽기의 positive-control) ·
 `X19`(스킬 문서의 백틱 `cv-` 토큰이 선언된 이름) + 통제 `X20`~`X30`(기대 하나를 뒤집은 사본 · 마지막 사유의 픽스처를 지운 사본 · `after` 짝에 옮길 에픽을 더한 사본 · 선언의 첫 이름을 바꾼 조각 사본 셋 ·
 `tracker-fake-dir:` 선언을 지운 조각 사본 · 선언 밖 `cv-` 토큰을 더한 스킬 사본 · 위생을 어긴 픽스처 둘을 더한 사본 · README에 없는 픽스처를 더한 사본 — 배선 셋은 「는다」, 나머지는 차이로 묻는다 · `control-reads-delta`) +
-`X31`(M111 — 추출 positive-control: `tracker-adapters:`의 첫 이름 밖 어댑터마다 `after` 짝을 가진 변환 픽스처가 하나 이상이다 · 그래서 `X17`이 GitLab 짝에도 선다) · 통제 `X32`(마지막 어댑터 픽스처의 `after` 줄을 모두 `-`로 바꾼 사본에서 짝이 없는 어댑터가 하나 는다).
+`X31`(M111 — 추출 positive-control: `tracker-adapters:`의 첫 이름 밖 어댑터마다 `after` 짝을 가진 변환 픽스처가 하나 이상이다 · 그래서 `X17`이 GitLab 짝에도 선다) · 통제 `X32`(마지막 어댑터 픽스처의 `after` 줄을 모두 `-`로 바꾼 사본에서 짝이 없는 어댑터가 하나 는다) +
+등록표 행 `X33`~`X41`(M112 — `tracker-intake-items:`의 줄 수 · 꼬리 금지 구분자 · 이름 유일, `tracker-intake-alerts:`의 줄 수 · 꼬리 금지 구분자 · 이름 유일 · 정의 하나 · 고아 정의 0 · 정의 차례) +
+`X48`(M112 리뷰 — `tracker-intake-items:`의 이름마다 `tracker-read-items:` · `tracker-write-items:`의 이름이다) · `X49`(`tracker-intake-writes:`가 부르는 쓰기마다 `tracker-intake-items:`에 든다 — 쓰기 쪽 빠짐만 묻는다) + 통제 `X50` · `X51`(마지막 이름을 선언 밖 이름으로 바꾼 조각 사본 · 지운 조각 사본 — 차이 1) + `X52`(M112 리뷰 라운드 1 — 범위: 선언된 읽기 가운데 `rd-intake-` 이름이 빠짐없이 들고, 선언된 읽기 · 쓰기 항목이면서 `rd-intake-` 읽기도 `tracker-write-ranges:`의 범위 `intake` 쓰기도 아닌 이름이 섞이지 않는다 — 참조 구현은 첫 이름만 읽으므로 둘째 이름부터는 `X48` · `X49` · `X52` 셋이 소속 · 쓰기 빠짐 · 읽기 빠짐과 섞임을 나눠 묻는다) + 통제 `X53` · `X54`(마지막 `rd-intake-` 읽기를 지운 조각 사본 · 끝에 범위 `intake` 밖의 첫 쓰기 항목을 더한 조각 사본 — 차이 1) +
+`X42`(유입 — 픽스처마다 남는 후보가 기대와 같다) + 통제 `X43`~`X47`(기대 하나를 뒤집은 사본 · 유입 픽스처의 `released`를 `unreleased`로 바꾼 사본 — 미릴리즈 조건 · `local-absorb` 줄을 지운 사본 — 구획 읽기 · `tracker-intake-items:`의 첫 이름을 바꾼 조각 사본 — 배선 · `tide:` 라벨 이름을 바꾼 사본 — 라벨 거르기. 첫째는 차이 1, 나머지는 「는다」).
+판별의 기대는 M112부터 넷째 칸(유입 어댑터의 결론 · `expect-intake` — 없으면 `-`)까지 견준다.
 변환의 기대는 `X15`가 키마다의 결론 · 멈춤 · 매달기에 더해 **한 줄을 쓸 문서**(`expect-pointer`)까지 견준다(M111).
 덮음(`X13` · `X14` · `X16`)의 「결론이 된다」는 — 판별은 `trail`의 마지막 갈래와, 그것이 `td-local`이면 그 앞의 갈래(사유를 낸 갈래)와 사유다. 변환은 멈춤 이름 또는 계획의 결론 이름이다. 덮음은 참조 구현이 **낸** 결론에서 센다(기대 줄이 아니다).
 
@@ -2539,7 +2547,9 @@ Part W 합계 **162**.
 > 쓰기 명령이 실제로 그렇게 쓰는가 · 이슈 본문의 구획(`rd-`)과 유입 선별. ⑶ 선언의 이름은 그대로 두고 조건만 바꾼 조각 편집 — 참조 구현은 조각의 문장을 옮긴 것이라 하니스가 옛 규칙을 묻는다(계약이 같은 경계를 적는다).
 > ⑷ 선언 안 이름의 **자리를 맞바꾼** 편집 — 자리 차례로 읽으므로 뜻이 맞바뀌고, 픽스처의 기대가 이름으로 적혀 있어 붉지만 그것은 덮음이 아니라 기대 불일치로 드러난다. ⑸ 버전 하한 14.9는 산문의 값이라 러너의 상수다(선언이 아니다).
 > ⑹ 표지 도입 번호의 `ms-own-decl` · `ms-first-mark` 갈래(계약이 범위 밖으로 둔다). ⑺ 두 러너의 구현이 픽스처 밖의 입력에서 같은가 — 같은 픽스처에서 같은 결론을 내는지만 묻는다.
-> ⑻ GitLab 변환 픽스처가 실제 GitLab 응답과 같은 꼴인가(넷 모두 합성이다 — 중첩 객체를 뺀 평평한 배열) · 매달림 읽기가 실패한 상태(참조 구현은 매달리지 않은 것으로 읽는다 — 조각의 GitLab 칸은 멈춘다고 적는다) · 직접 읽기의 응답 코드 검사만 따로(오류 응답 본문에 제목이 없어 코드 검사를 빼도 결론이 같다 — 코드가 200이 아닌데 맞는 제목을 싣는 응답은 픽스처에 없다) (M111).
+> ⑻ GitLab 변환 픽스처가 실제 GitLab 응답과 같은 꼴인가(녹화에서 옮긴 셋도 중첩 객체를 뺀 평평한 배열이다 — M112) · 직접 읽기의 응답 코드 검사만 따로(오류 응답 본문에 제목이 없어 코드 검사를 빼도 결론이 같다 — 코드가 200이 아닌데 맞는 제목을 싣는 응답은 픽스처에 없다) (M111). 매달림 읽기가 실패한 상태는 M112부터 묻는다(`cv-attach-failed`).
+> ⑼ 유입의 GitLab 꼴 · `rd-intake-backlog`(보류 라벨 목록) · 유입 쓰기(`wr-intake-*`)와 섞인 꼴의 닫힘 줄 — 참조 구현은 GitHub 꼴의 `rd-intake-open` 거르기 하나만 옮겼다(M112). 계획이 트래커에 있는 레포의 흡수 구획(열린 사이클 이슈 본문)도 묻지 않는다. `ia-unreached`는 참조 구현의 결론이 아니다 — 판별 픽스처의 넷째 칸이 그 사유(`tl-unauth` 등)를 내는 데서 그친다. `X52`의 읽기 쪽 기준 집합은 이름의 머리 `rd-intake-`로 고른다 — 읽기 항목에는 쓰기의 `tracker-write-ranges:` 같은 범위 선언이 없어서다. 그래서 그 머리를 갖지 않은 새 유입 읽기는 빠져도 묻히지 않는다(M112 재작업 2 · 경계).
+> 후보 목록을 바깥 객체로 자르는 중괄호 깊이는 문자열 안의 중괄호를 가리지 않는다 — 제목에 짝이 맞지 않는 `{` · `}`가 든 응답은 픽스처에 없다(M112 리뷰 — 경계).
 
 ## 실행
 
