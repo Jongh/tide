@@ -182,6 +182,24 @@ chk "A(impl) git tag -d 삭제 차단"                       "$SBX" "$A" "git ta
 chk "A(impl) git push --tags 차단"                       "$SBX" "$A" "git push --tags"              2
 chk "A(impl) git -C .. commit 차단 (전역 옵션 접두)"     "$SBX" "$A" "git -C ../other commit -m x"  2
 
+# 시나리오 12: stash의 읽기/쓰기 구분 (M113 · #74) — 쓰기 꼴(stash에 넣고 꺼내는 왕복 · 목록 지우기)은 차단하고,
+# list·show·create는 통과한다. 옵션 값 속 낱말(--grep=stash)은 서브커맨드 위치가 아니라 통과(음성 통제).
+# 마지막 원시 입력 케이스는 파싱 불가 입력의 폴백 정규식이 stash를 보는지 묻는다(M113 재작업 1).
+chk "A(impl) git stash 차단 (인자 없음=push)"            "$SBX" "$A" "git stash"                    2
+chk "A(impl) git stash push -m 차단"                     "$SBX" "$A" "git stash push -m x"          2
+chk "A(impl) git stash pop 차단"                         "$SBX" "$A" "git stash pop"                2
+chk "A(impl) git stash drop 차단"                        "$SBX" "$A" "git stash drop"               2
+chk "A(impl) git -C . stash apply 차단 (전역 옵션 접두)" "$SBX" "$A" "git -C . stash apply"         2
+chk "A(impl) git stash list 통과 (읽기)"                 "$SBX" "$A" "git stash list"               0
+chk "A(impl) git stash show 통과 (읽기)"                 "$SBX" "$A" "git stash show"               0
+chk "A(impl) git log --grep=stash 통과 (옵션 값)"        "$SBX" "$A" "git log --grep=stash"         0
+chk "A(impl) git stash create 통과 (읽기 — ref를 옮기지 않음)" "$SBX" "$A" "git stash create"     0
+chk "A(impl) git stash -u 차단 (옵션 시작=push)"         "$SBX" "$A" "git stash -u"                 2
+chk "A(impl) git stash save x 차단"                      "$SBX" "$A" "git stash save x"             2
+chk "A(impl) git stash clear 차단"                       "$SBX" "$A" "git stash clear"              2
+chk "A(impl) git stash branch b 차단"                    "$SBX" "$A" "git stash branch b"           2
+chk "원시 입력(파싱 불가) git stash 차단 (폴백 정규식)"  "$A" "" "git stash"                         2 raw
+
 # 시나리오 11: phase=debug 가드 회귀 (M29 결정 2) — debug는 phase≠release이므로 가드 코드를
 # 수정하지 않아도 기존 규칙이 그대로 적용된다: 쓰기는 차단, 읽기는 통과.
 # 시나리오 10과 동일 취지로 읽기 통과 + 쓰기 차단을 같은 phase에서 함께 단언한다(음성 통제 —

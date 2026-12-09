@@ -45,7 +45,7 @@ tide-guard hook은 `.tide/phase` 상태를 보고 git 작업을 기계적으로 
   커맨드가 그 검사에서 중단되면 phase가 기록되지 않아 창이 그대로 열려 있습니다.
   추가로 hook 매처가 `Bash|PowerShell`이라 파일 조작 도구 경로도 훅을 타지 않습니다.
   상세와 수용 근거는 `docs/conventions.md`의 "tide-guard hook" 절에 있습니다.
-- `idle`에서도 차단됩니다. tide 도입 후에는 Claude를 통한 git commit/tag/push가
+- `idle`에서도 차단됩니다(`git stash`의 쓰기도 함께 막습니다). tide 도입 후에는 Claude를 통한 git commit/tag/push가
   항상 `/tide:release`로만 일어나도록 되어 있습니다. tide 사이클 밖에서 Claude에게 git 작업을
   시키시려면 `.tide/phase` 파일을 삭제해 가드를 해제하시면 됩니다.
 

@@ -1,0 +1,66 @@
+# /tide:milestone run that created M113 (installed skill v2.74.0, invoked as a slash command by the user, 2026-12-09 04:10-04:16 UTC).
+# Source: this session's transcript (tool calls and their outputs, copied in order). Account name replaced by OWNER.
+# Repo setting: .tide/tracker = "local github" (intake-only connection, M112).
+
+# 1. Detection
+# Plan side: first word "local" -> local document mode (tl-forced). The notice line the fragment fixes is
+# "로컬 문서 모드(설정으로 고정)". The run did NOT print that line verbatim: the final report paraphrased it as
+# "계획은 로컬 문서에 둡니다. 외부 이슈 후보는 OWNER/tide(인증된 상태)에서 읽었습니다." (finding, see README).
+# Intake side: second word "github" -> td-remote / td-reach for the intake adapter only.
+
+$ gh auth status 2>&1 | Select-Object -First 3; $all = gh issue list --state open --limit 1000 --json number,title,labels,createdAt | ConvertFrom-Json; "exit=$LASTEXITCODE"; ...
+github.com
+  ✓ Logged in to github.com account OWNER (keyring)
+  - Active account: true
+exit=0
+
+# 2. Candidates (rd-intake-open): open issues minus tracker-labels labels (none carried a tide: label) minus numbers in the
+# "## 흡수한 이슈" section of unreleased local milestone docs (no such section existed). Shown as number / labels / created / title:
+#94 [] 2026-12-07 :: 서브에이전트가 맡은 하니스 실행이 끝나지 않은 채 남아 세션이 대기에 묶입니다
+#92 [enhancement] 2026-12-07 :: [Enhancement] 워크플로우 안정성 및 사용성 개선
+#87 [] 2026-12-02 :: 스킬 본문의 skills/… 상대 경로 기준이 불명확 — /tide:cycle 이 단계마다 다른 판의 규칙·템플릿을 읽을 수 있음
+#86 [] 2026-12-02 :: /tide:release pf-tests: '마지막 측정' 주장과 달리 버전·CHANGELOG 편집 전 트리를 재고, 리뷰 재검증과 같은 트리를 다시 돈다
+#75 [enhancement] 2026-11-23 :: 병렬 디스패치가 파일 겹침만 보고 테스트 실행 간섭은 보지 않음
+#74 [bug] 2026-11-23 :: tide-guard: phase=idle에서 git stash push/pop이 차단되지 않음
+#73 [enhancement] 2026-11-23 :: /tide:release docs: 레포 고유 사이클 밖 문서를 실을 방법이 없고 중단 안내가 없음
+#71 [bug] 2026-11-23 :: 규약 폴백이 파일 단위라 '파일은 있고 절은 없는' 대상 레포에서 조용히 빈 결과
+
+# rd-intake-backlog count, then the bodies were read to present each issue
+$ gh issue list --label tide:backlog --state open --limit 1000 --json number | ConvertFrom-Json | Measure-Object | % Count; foreach ($n in 94,92,87,86,75,74,73,71) { gh issue view $n --json body ... }
+0
+(bodies omitted here; they are the issues' own text)
+
+# 3. Verdicts: asked per issue (AskUserQuestion, one question per issue, two rounds of four).
+# Round 1 (#86 #74 #71 #73): 흡수 / 흡수 / 흡수 / 흡수
+# Round 2 (#94 #87 #75 #92): 보류 -> E4 / 보류 -> E3 / 보류 -> E4 / 보류 (에픽 없음)
+# No ti-promote, no ti-close, no ti-debug.
+
+# 4. wr-cycle-create: docs/milestones/M113.md written with the "## 흡수한 이슈" section (#86 #74 #71 #73) at the end.
+# Then the verdict writes (after the plan existed, as the fragment orders):
+$ $c = <scratchpad>\absorb.txt  (UTF-8 no BOM: "이 이슈는 로컬 마일스톤 M113(docs/milestones/M113.md)에서 다루기로 했습니다.")
+$ foreach ($n in 86,74,71,73) { gh issue comment $n --body-file $c }; gh label create tide:backlog; foreach ($n in 94,75,87,92) { gh issue edit $n --add-label tide:backlog }
+absorb #86 exit=0
+absorb #74 exit=0
+absorb #71 exit=0
+absorb #73 exit=0
+label create exit=0
+defer #94 exit=0
+defer #75 exit=0
+defer #87 exit=0
+defer #92 exit=0
+# The label tide:backlog did not exist in this repo; it was created first (conventions-tracker: missing label is created and reported).
+# Local epic documents were not written for the deferred issues (intake-only connection: label only; chosen epics are in the report only).
+
+# 5. Read-back
+$ foreach ($n in 86,74,71,73,94,75,87,92) { gh issue view $n --json number,state,labels,comments ... }; Set-Content .tide/phase 'idle'
+#86 OPEN labels=[] comments=1 last=이 이슈는 로컬 마일스톤 M113(docs/milestones/M113.md)에서 다루기로 했습니다.
+#74 OPEN labels=[bug] comments=1 last=이 이슈는 로컬 마일스톤 M113(docs/milestones/M113.md)에서 다루기로 했습니다.
+#71 OPEN labels=[bug] comments=1 last=이 이슈는 로컬 마일스톤 M113(docs/milestones/M113.md)에서 다루기로 했습니다.
+#73 OPEN labels=[enhancement] comments=1 last=이 이슈는 로컬 마일스톤 M113(docs/milestones/M113.md)에서 다루기로 했습니다.
+#94 OPEN labels=[tide:backlog] comments=0 last=
+#75 OPEN labels=[enhancement,tide:backlog] comments=0 last=
+#87 OPEN labels=[tide:backlog] comments=0 last=
+#92 OPEN labels=[enhancement,tide:backlog] comments=0 last=
+idle
+
+# 6. Not measured here: the release's "Closes #N" lines and the actual closing. The release of this cycle measures them first.

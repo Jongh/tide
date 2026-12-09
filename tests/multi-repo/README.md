@@ -3,7 +3,7 @@
 repo-root 인식 tide-guard와 멀티 레포 격리(M13)를 재현 가능하게 검증하는 하니스다.
 tide에는 자동 테스트 러너가 없으므로(도그푸딩 검증) **자기완결형 러너 스크립트**로 대신한다.
 
-**현재 케이스 수 (cases: 37)** — `run.sh` @ **dash**(우분투 `/bin/sh`) · `run.sh` @ **bash**(Git
+**현재 케이스 수 (cases: 51)** — `run.sh` @ **dash**(우분투 `/bin/sh`) · `run.sh` @ **bash**(Git
 Bash) · `run.ps1` @ **Windows PowerShell 5.1** · `run.ps1` @ **pwsh 7** — **네 실행 환경 모두**
 같은 수, FAIL 0. `run.ps1`은 아래 "지원 기동 맥락"을 함께 읽는다.
 
@@ -41,6 +41,7 @@ Bash) · `run.ps1` @ **Windows PowerShell 5.1** · `run.ps1` @ **pwsh 7** — **
 | 9b | **뭉갠 BOM**(가드가 형태로 아는 어느 것도 아닌 선두 바이트, impl/release 각각) | 2 / 0 | 가드의 **선두 잡음 내성**(M42) — 형태 열거가 통하지 않던 부류 |
 | 9c | **파싱 불가 입력**(JSON 아님 · 첫 `{`가 명령 한가운데) + 쓰기 / 읽기 | 2 / 0 | **보수적 폴백이 원본을 본다**(M42 재작업 1) — 정규화가 폴백의 시야를 좁히면 여기서 과소 차단이 난다 |
 | 9d | 폴백 루트(CPD)에 **비-release phase가 있는** 구성 + cwd=release 레포 (잡음 없음 / 뭉갠 BOM) | 0 / 0 | **cwd가 폴백을 이긴다** — 멀티 레포 격리 규약의 답이고, 잡음이 그 답을 바꾸지 못한다 |
+| 12 | A `phase=impl` + `git stash` 쓰기 꼴(인자 없음 · `push` · `pop` · `drop` · `-C . stash apply` · `-u` · `save` · `clear` · `branch`) / 읽기 꼴(`list` · `show` · `create`) · 옵션 값 속 낱말(`--grep=stash`) · 파싱 불가 원시 입력의 `git stash` | 2 / 0 / 0 / 2 | **stash의 읽기/쓰기 구분**(M113 · #74) — stash 왕복(넣기 · 꺼내기)과 목록 지우기는 쓰기다. 원시 입력 케이스는 폴백 정규식이 `stash`를 보는지 묻는다(M113 재작업 1) |
 
 ## 실행
 

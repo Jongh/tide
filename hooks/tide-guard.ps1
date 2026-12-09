@@ -1,5 +1,5 @@
 ﻿# tide-guard — PreToolUse hook
-# .tide/phase가 release가 아닌 동안 git commit/tag/push를 차단한다.
+# .tide/phase가 release가 아닌 동안 git commit/tag/push와 stash 쓰기를 차단한다.
 # 상태 파일이 없으면 아무것도 차단하지 않는다. 이 무차단은 두 경우를 함께 덮는다 —
 #   (a) tide 미사용 프로젝트(영향 없음), (b) tide 레포인데 phase가 아직 없는 상태.
 # (b)가 보호 창이다: .tide/phase는 gitignore 대상이라 fresh clone·신규 머신·플러그인 설치 직후에는
@@ -91,7 +91,8 @@ if ([string]::Equals($phase, "release", [System.StringComparison]::OrdinalIgnore
 # release가 아닌 phase에서 git *쓰기* 서브커맨드만 차단한다(읽기는 통과). verb는 git 서브커맨드
 # 위치에서만 본다(옵션 값·경로·복합 서브커맨드 이름의 부분일치 무시). tag는 읽기 옵션만/인자
 # 없음이면 목록(읽기), 쓰기 옵션이나 목록 옵션 없는 위치 인자면 생성/삭제(쓰기). sh 사본과 동일
-# 판정. 단일 원본 = docs/conventions.md "tide-guard hook" 절, 집행 = tests/multi-repo.
+# 판정. stash는 list·show·create만 읽기이고 나머지 꼴은 쓰기다(M113).
+# 단일 원본 = docs/conventions.md "tide-guard hook" 절, 집행 = tests/multi-repo.
 function Test-GitWriteSegment {
     param([string]$seg)
     $toks = @($seg -split '\s+' | Where-Object { $_ -ne '' })
@@ -110,6 +111,12 @@ function Test-GitWriteSegment {
     }
     if (-not $sub) { return $false }
     if ($sub -eq 'commit' -or $sub -eq 'push') { return $true }
+    if ($sub -eq 'stash') {
+        # stash는 하위 서브커맨드로 가른다(M113 · #74) — list·show·create는 읽기, 인자 없음 · 옵션 시작 · 그 밖은 쓰기.
+        if ($i -ge $toks.Count) { return $true }
+        if ($toks[$i] -ceq 'list' -or $toks[$i] -ceq 'show' -or $toks[$i] -ceq 'create') { return $false }
+        return $true
+    }
     if ($sub -ne 'tag') { return $false }
     $wopt = $false; $rlist = $false; $pos = $false
     while ($i -lt $toks.Count) {
@@ -125,7 +132,7 @@ function Test-GitWriteSegment {
     return $false
 }
 
-$blockMsg = "tide-guard: '$phase' 단계에서는 git 쓰기(commit·태그 생성/삭제·push)가 차단됩니다 — 읽기는 허용됩니다. git 쓰기는 /tide:release 단계에서만 가능합니다."
+$blockMsg = "tide-guard: '$phase' 단계에서는 git 쓰기(commit·태그 생성/삭제·push·stash 쓰기)가 차단됩니다 — 읽기는 허용됩니다. git 쓰기는 /tide:release 단계에서만 가능합니다."
 
 $blocked = $false
 if ($cmd) {
@@ -135,7 +142,7 @@ if ($cmd) {
 } else {
     # 보수적 폴백 — **원본**($rawInput)을 훑는다. 정규화 사본을 쓰면 첫 '{' 앞의 git 쓰기가
     # 스캔 범위 밖으로 나간다(위 정규화 블록의 실측).
-    if ($rawInput -match 'git[^&|;]*[^a-zA-Z](commit|tag|push)([^a-zA-Z]|$)') { $blocked = $true }
+    if ($rawInput -match 'git[^&|;]*[^a-zA-Z](commit|tag|push|stash)([^a-zA-Z]|$)') { $blocked = $true }
 }
 if ($blocked) {
     [Console]::Error.WriteLine($blockMsg)

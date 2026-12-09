@@ -288,6 +288,25 @@ try {
     Check "A(impl) git push --tags blocked" $sbx $A 'git push --tags' 2
     Check "A(impl) git -C .. commit blocked (global-opt prefix)" $sbx $A 'git -C ../other commit -m x' 2
 
+    # 12: stash read/write split (M113, issue 74) -- the write forms (the stash round trip, clearing the list)
+    # block while list/show/create pass. A word inside an option value (--grep=stash) is not the
+    # subcommand position and passes (negative control).
+    Check "A(impl) git stash blocked (no args=push)" $sbx $A 'git stash' 2
+    Check "A(impl) git stash push -m blocked" $sbx $A 'git stash push -m x' 2
+    Check "A(impl) git stash pop blocked" $sbx $A 'git stash pop' 2
+    Check "A(impl) git stash drop blocked" $sbx $A 'git stash drop' 2
+    Check "A(impl) git -C . stash apply blocked (global-opt prefix)" $sbx $A 'git -C . stash apply' 2
+    Check "A(impl) git stash list allowed (read)" $sbx $A 'git stash list' 0
+    Check "A(impl) git stash show allowed (read)" $sbx $A 'git stash show' 0
+    Check "A(impl) git log --grep=stash allowed (option value)" $sbx $A 'git log --grep=stash' 0
+    Check "A(impl) git stash create allowed (read -- moves no ref)" $sbx $A 'git stash create' 0
+    Check "A(impl) git stash -u blocked (option-first=push)" $sbx $A 'git stash -u' 2
+    Check "A(impl) git stash save x blocked" $sbx $A 'git stash save x' 2
+    Check "A(impl) git stash clear blocked" $sbx $A 'git stash clear' 2
+    Check "A(impl) git stash branch b blocked" $sbx $A 'git stash branch b' 2
+    # Last case: the raw unparseable-input fallback regex must see stash (M113 rework 1).
+    Check "raw unparseable input blocks git stash (fallback regex)" $A $null 'git stash' 2 'raw'
+
     # 11: phase=debug guard regression (M29 decision 2) -- debug is phase!=release, so the
     # EXISTING rules apply with the guard left unmodified: writes block, reads pass.
     # As in scenario 10, reads-allow AND writes-block are asserted together in the same phase

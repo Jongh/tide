@@ -64,7 +64,7 @@ M99가 같은 이름을 붙였다 — 문장은 그대로 두고 그 스킬의 �
 | `rd-intake-open` | 읽지 않는다 — 로컬 문서에는 외부 이슈의 자리가 없어 늘 「없음」이다 |
 | `rd-intake-backlog` | 읽지 않는다 — 같은 까닭으로 늘 「없음」이다 |
 
-경로는 대상 레포 루트 기준이다. 대상 레포에 이 조각이 없으면 플러그인 설치본의 이 표를 읽는다 — 도달 규칙의 단일 원본은
+경로는 대상 레포 루트 기준이다. 대상 레포에 이 조각이나 이 표가 없으면 플러그인 설치본의 이 표를 읽는다 — 도달 규칙의 단일 원본은
 `docs/conventions.md`의 "멀티 레포 / 대상 레포" 절이다. 유입 읽기(외부 이슈 · 보류 이슈)는 로컬 문서에 자리가 없다 — 행은 두되(표마다 선언된 이름마다 행 하나다) 읽지 않고 「없음」을 낸다. 로컬 문서 모드임은 판별의 알림 한 줄이 이미 밝히므로 따로 알리지 않는다.
 연결 설정이 유입 어댑터를 적은 레포(아래 「유입만 연결」)는 유입 항목을 이 표가 아니라 그 어댑터의 표로 읽는다 — 이 표의 두 행은 유입 어댑터가 없을 때의 행이다.
 
@@ -617,6 +617,11 @@ M97 시점에 `ti-absorb`에서 실측이 닿은 것은 **흡수 댓글 한 줄*
   `status`는 이 알림을 출력 형식 표의 후보 줄 자리에 내고 다음 커맨드를 바꾸지 않는다(위 「판별 뒤 읽기 멈춤」의 끝 문장).
 - **기계가 묻는 것과 묻지 않는 것** — 판별의 섞인 꼴(계획의 결론 · 유입 어댑터의 결론 · 읽지 못한 값)과 후보에서 빼기(GitHub 응답 꼴 · 미릴리즈 문서의 구획만 뺀다 · `tracker-labels:` 라벨이 붙은 이슈를 뺀다)는 위 「가짜 어댑터」의 참조 구현이 픽스처로 묻는다.
   스킬이 이대로 도는가(첫 실측은 이 꼴을 실은 설치본의 `/tide:milestone`이다) · 닫힘 줄이 실제로 닫는가 · 알림 문구를 그대로 내는가 · GitLab 응답 꼴의 후보 거르기는 묻지 않는다.
+- **M113 실측이 정한 것** — 기록은 `docs/reports/M113-recordings/`에 있고 대조표는 `docs/reports/M113-impl.md`가 든다. 설치본 2.74.0의 `/tide:milestone`을 이 저장소에서
+  슬래시 커맨드로 돌린 첫 실행이다(스킬을 돌린 것이다). 후보 여덟을 번호 · 라벨 · 만든 날 · 제목으로 보였고, 이슈마다 결론을 물었고, 계획을 만든 뒤에
+  흡수 댓글 넷(`M113`을 가리킨다)과 보류 라벨 넷을 썼다 — 없던 `tide:backlog` 라벨은 먼저 만들었다. 흡수 넷은 만든 문서 끝 `## 흡수한 이슈`에 들었다.
+  같은 실행은 계획 쪽 판별 알림(`tl-forced`의 문구)을 그대로 내지 않고 보고에서 풀어 썼다 — 위 「알림 문구를 그대로 내는가」가 실제로 빈 자리다.
+  후보 빼기는 뺄 것이 없어 공허했고, 닫힘 줄과 실제 닫힘은 그 사이클의 릴리즈가 처음 잰다.
 
 **M112 실측이 정한 것** — 기록은 `docs/reports/M112-recordings/`에 있고 대조표는 `docs/reports/M112-impl.md`가 든다. 이 저장소(`Jongh/tide`)에서 위 GitHub 표의 `rd-intake-open` 명령을 손으로 돌린 것이고 스킬을 돌린 것이 아니다.
 
@@ -638,7 +643,7 @@ M97 시점에 `ti-absorb`에서 실측이 닿은 것은 **흡수 댓글 한 줄*
 
 항목별 결과와 남긴 식별자는 보관 디렉터리의 `README.md`에 적는다. 남기는 식별자는 보관 전에 사용자에게 보이고 확인받는다. 이 절차로 보관한 디렉터리는 아래 선언이 든다.
 
-  - `tracker-record-dirs:` docs/reports/M99-recordings docs/reports/M100-recordings docs/reports/M101-recordings docs/reports/M102-recordings docs/reports/M104-recordings docs/reports/M105-recordings docs/reports/M106-recordings docs/reports/M108-recordings docs/reports/M109-recordings docs/reports/M110-recordings docs/reports/M111-recordings docs/reports/M112-recordings
+  - `tracker-record-dirs:` docs/reports/M99-recordings docs/reports/M100-recordings docs/reports/M101-recordings docs/reports/M102-recordings docs/reports/M104-recordings docs/reports/M105-recordings docs/reports/M106-recordings docs/reports/M108-recordings docs/reports/M109-recordings docs/reports/M110-recordings docs/reports/M111-recordings docs/reports/M112-recordings docs/reports/M113-recordings
 
 그 디렉터리의 기록 파일은 이름이 영숫자 · 점 · 밑줄 · 붙임표만이고 `.json` 또는 `.txt`로 끝난다. `README.md`는 파일마다 그 이름을 백틱으로 한 번 이상 든다.
 `docs/reports/M97-recordings/`는 이 절차가 서기 전의 기록이라 여기 들지 않는다(그 README는 이름을 중괄호로 묶어 적는다).
