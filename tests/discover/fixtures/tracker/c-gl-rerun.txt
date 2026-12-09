@@ -1,0 +1,40 @@
+kind: convert
+origin: docs/reports/M111-recordings/t08-s4-rerun-cycle.json
+adapter: gitlab
+setting: -
+local-epic: E2 open pointer=#23 E2 - Conversion measurement epic: plan moved to GitLab
+local-cycle: M8 unreleased epic=E2 pointer=#24 M8 - Finished cycle: greeting format cleanup
+local-cycle: M9 unreleased epic=E2 pointer=#25 M9 - Draft cycle: multilingual greeting prep
+call: list-epic exit=0
+out: HTTP/1.1 200 OK
+out: Content-Type: application/json
+out: X-Next-Page:
+out: X-Page: 1
+out:
+out: [{"id":102,"iid":23,"project_id":1,"title":"E2 - Conversion measurement epic: plan moved to GitLab","state":"opened","labels":["tide:epic"]}]
+call: list-cycle exit=0
+out: HTTP/1.1 200 OK
+out: Content-Type: application/json
+out: X-Next-Page:
+out: X-Page: 1
+out:
+out: [{"id":104,"iid":25,"project_id":1,"title":"M9 - Draft cycle: multilingual greeting prep","state":"opened","labels":["tide:cycle"]},{"id":103,"iid":24,"project_id":1,"title":"M8 - Finished cycle: greeting format cleanup","state":"opened","labels":["tide:cycle"]}]
+call: view-23 exit=0
+out: {"id":102,"iid":23,"project_id":1,"title":"E2 - Conversion measurement epic: plan moved to GitLab","state":"opened","labels":["tide:epic"]}
+out: 200
+call: view-24 exit=0
+out: {"id":103,"iid":24,"project_id":1,"title":"M8 - Finished cycle: greeting format cleanup","state":"opened","labels":["tide:cycle"]}
+out: 200
+call: view-25 exit=0
+out: {"id":104,"iid":25,"project_id":1,"title":"M9 - Draft cycle: multilingual greeting prep","state":"opened","labels":["tide:cycle"]}
+out: 200
+call: links-23 exit=0
+out: [{"id":103,"iid":24,"project_id":1,"title":"M8 - Finished cycle: greeting format cleanup","state":"opened","labels":["tide:cycle"],"issue_link_id":11,"link_type":"relates_to"},{"id":104,"iid":25,"project_id":1,"title":"M9 - Draft cycle: multilingual greeting prep","state":"opened","labels":["tide:cycle"],"issue_link_id":12,"link_type":"relates_to"}]
+out: 200
+expect-stop: -
+expect: E2 cv-exists
+expect: M8 cv-exists
+expect: M9 cv-exists
+expect-attach: -
+expect-pointer: -
+after: -

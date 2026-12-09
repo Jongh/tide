@@ -1,0 +1,7 @@
+kind: detect
+origin: synthetic
+setting: local tracker
+expect-adapter: local
+expect-trail: td-explicit td-local
+expect-reason: tl-unsupported
+expect-intake: -

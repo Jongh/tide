@@ -1,0 +1,6 @@
+kind: intake
+origin: synthetic
+setting: local github
+call: rd-intake-open exit=0
+out: <html>maintenance</html>
+expect-intake: ia-list-failed

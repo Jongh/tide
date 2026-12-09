@@ -1,0 +1,14 @@
+kind: detect
+origin: docs/reports/M99-recordings/detect-05-auth-none.err.txt
+setting: local github
+call: git-remote exit=0
+out: https://github.com/placeholder1/project.git
+call: gh-version exit=0
+out: gh version 2.94.0 (2026-06-10)
+out: https://github.com/cli/cli/releases/tag/v2.94.0
+call: gh-auth-status exit=1
+err: You are not logged into any GitHub hosts. To log in, run: gh auth login
+expect-adapter: local
+expect-trail: td-explicit td-local
+expect-reason: tl-forced
+expect-intake: tl-unauth

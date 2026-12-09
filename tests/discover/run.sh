@@ -660,6 +660,15 @@ X|X5|dup|CONV_TRK|tracker-convert-results:|본 검사 - 변환 결론 이름이 
 X|X6|def|CONV_TRK|tracker-convert-results:|본 검사 - 변환 결론 이름마다 정의 항목이 정확히 하나
 X|X7|orphan|CONV_TRK|tracker-convert-results:|본 검사 - 변환 결론 정의 항목마다 선언된 이름이 있다(고아 정의 0)
 X|X8|order|CONV_TRK|tracker-convert-results:|본 검사 - 변환 결론 정의 항목의 순서가 선언의 이름 순서와 같다
+X|X33|count|CONV_TRK|tracker-intake-items:|tracker-intake-items 선언 줄 정확히 1개
+X|X34|seps|CONV_TRK|tracker-intake-items:|tracker-intake-items 선언 줄 꼬리에 금지 구분자 0건
+X|X35|dup|CONV_TRK|tracker-intake-items:|본 검사 - 유입 항목 이름이 유일하다
+X|X36|count|CONV_TRK|tracker-intake-alerts:|tracker-intake-alerts 선언 줄 정확히 1개
+X|X37|seps|CONV_TRK|tracker-intake-alerts:|tracker-intake-alerts 선언 줄 꼬리에 금지 구분자 0건
+X|X38|dup|CONV_TRK|tracker-intake-alerts:|본 검사 - 유입 알림 이름이 유일하다
+X|X39|def|CONV_TRK|tracker-intake-alerts:|본 검사 - 유입 알림 이름마다 정의 항목이 정확히 하나
+X|X40|orphan|CONV_TRK|tracker-intake-alerts:|본 검사 - 유입 알림 정의 항목마다 선언된 이름이 있다(고아 정의 0)
+X|X41|order|CONV_TRK|tracker-intake-alerts:|본 검사 - 유입 알림 정의 항목의 순서가 선언의 이름 순서와 같다
 -|-|cover|CONV|status-items:|N1
 -|-|cover|CONV|autonomy-level:|N2
 -|-|cover|CONV|autonomy-default:|N10
@@ -8263,12 +8272,15 @@ fi
 # 헬퍼는 파트 가드 밖에서 정의한다(`rf-60`). 픽스처 파일 목록은 awk가 목록 파일에서 읽어 ARGV에 더한다(경로의 공백이 쪼개지지 않는다).
 TFD_KEY='tracker-fake-dir:'
 TCR_KEY='tracker-convert-results:'
+TIT_KEY='tracker-intake-items:'   # M112 — 유입 어댑터의 표로 읽고 쓰는 항목(첫 이름이 유입 픽스처의 후보 목록 호출 이름이다)
+TIA_KEY='tracker-intake-alerts:'  # M112 — 유입 읽기가 실패할 때의 알림 이름
+TLB_KEY='tracker-labels:'
 FK_AWK='
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function reset() {
-    kind = ""; origin = ""; setting = "-"; token = ""; adapter = ""; after = "-"; cur = ""; nle = 0; nlc = 0
-    split("", ex); split("", nout); split("", o); split("", has); split("", LE); split("", LC)
-    wstop = "-"; wplan = ""; wattach = "-"; wpointer = "-"; wad = ""; wtr = ""; wre = ""
+    kind = ""; origin = ""; setting = "-"; token = ""; adapter = ""; after = "-"; cur = ""; nle = 0; nlc = 0; nla = 0
+    split("", ex); split("", nout); split("", o); split("", has); split("", LE); split("", LC); split("", LA)
+    wstop = "-"; wplan = ""; wattach = "-"; wpointer = "-"; wad = ""; wtr = ""; wre = ""; wint = "-"
 }
 function isadapter(v,   i) { for (i = 1; i <= na; i++) if (A[i] == v) return 1; return 0 }
 function callst(c) { if (!(c in has)) return "missing"; if (ex[c] != "0") return "fail"; return "ok" }
@@ -8331,80 +8343,112 @@ function viewtitle(c) {
     return jstr(allout(c), "title")
 }
 # 다시 돌린 실행의 「이미 매달렸는가」 — github은 sub-issue 번호 한 줄씩 · gitlab은 그 에픽의 이슈 링크 배열의 `iid`(응답 코드 200).
+# 읽지 못하면(호출 없음 · 종료 코드 · gitlab의 응답 코드) -1 — 변환이 `cv-attach-failed`로 멈춘다(M112 · `rf-150` · 그전에는 0으로 읽었다).
 function linked(e, n,   c, s, i, j, ob) {
-    if (adapter != A[3]) return listed("sub-issues-" e, n)
-    c = "links-" e; if (callst(c) != "ok" || lastline(c) != "200") return 0
+    if (adapter != A[3]) { c = "sub-issues-" e; if (callst(c) != "ok") return -1; return listed(c, n) }
+    c = "links-" e; if (callst(c) != "ok" || lastline(c) != "200") return -1
     s = bodyof(c)
     while ((i = index(s, "{")) > 0) { s = substr(s, i + 1); j = index(s, "}"); if (j == 0) break; ob = substr(s, 1, j - 1); s = substr(s, j + 1); if (jnum(ob, "iid") == n) return 1 }
     return 0
 }
-function detect(   nw, w, v, base, plat, rs, trail, code, body, ver, vv, cs, n, T) {
-    trail = S[1]; rs = ""; plat = ""
+# 판별의 둘째 · 셋째 갈래(td-remote · td-reach)를 플랫폼 하나에 돈다 — 계획의 판별과 유입 어댑터의 판별이 같은 함수를 쓴다(M112).
+# 사유를 돌려준다(빈 문자열이면 닿았다). 돈 갈래는 전역 ptrail에 앞 공백과 함께 잇는다.
+function probe(plat, base,   rs, code, body, ver, vv, cs) {
+    rs = ""; ver = ""; ptrail = " " S[2]
+    if (callst("git-remote") != "ok" || nout["git-remote"] < 1) return R[3]
+    parseurl(trim(o["git-remote", 1]))
+    if (plat == A[2]) { if (!(uhost == "github.com" || listed("gh-auth-status", uhost))) return R[3] }
+    else if (plat == A[3]) {
+        if (base == "") { if (uscheme == "http" || uscheme == "https") base = uscheme "://" uhostport; else return R[3] }
+        cs = callst("gl-version")
+        if (token != "set") return R[4]
+        else if (cs == "missing") return "missing-call"
+        else if (cs == "fail") return R[6]
+        code = lastline("gl-version"); body = bodyof("gl-version")
+        if (code == "200") { if (index(body, "\"version\":\"") > 0) ver = jstr(body, "version"); else return R[3] }
+        else if (code == "401") return R[4]
+        else if (code ~ /^5[0-9][0-9]$/) return R[6]
+        else return R[3]
+    }
+    else return R[3]
+    ptrail = ptrail " " S[3]
+    if (plat == A[2]) {
+        cs = callst("gh-version")
+        if (cs == "fail") rs = R[6]
+        else if (cs == "ok") { cs = callst("gh-auth-status"); if (cs == "fail") rs = R[4]; else if (cs == "ok") { cs = callst("gh-repo-view"); if (cs == "fail") rs = R[5] } }
+        if (cs == "missing") rs = "missing-call"
+        return rs
+    }
+    split(ver, vv, ".")
+    if (vv[1] + 0 < 14 || (vv[1] + 0 == 14 && vv[2] + 0 < 9)) return R[3]
+    cs = callst("gl-project")
+    if (cs == "missing") return "missing-call"
+    if (cs == "fail") return R[6]
+    code = lastline("gl-project")
+    if (code == "200") return ""
+    if (code == "401") return R[4]
+    if (code == "403" || code == "404") return R[5]
+    if (code ~ /^5[0-9][0-9]$/) return R[6]
+    return R[3]
+}
+# 판별 — 첫 낱말이 계획의 어댑터다. 첫 낱말이 local이고 둘째 낱말이 있으면 그것이 유입 어댑터이고(M112 · 조각 「유입만 연결」) 계획의 결론은 tl-forced 그대로다.
+# 남는 낱말(github 뒤 둘째 · gitlab 뒤 셋째 · local {유입} 뒤 남는 것)과 트래커 어댑터 이름이 아닌 유입 낱말은 tl-unsupported다.
+# 낸 결론은 「어댑터 / 갈래 / 사유 / 유입」 — 유입은 유입 어댑터 이름(닿았다) · 그 사유(닿지 못했다) · -(유입 어댑터 없음)이다.
+function detect(   nw, w, v, plat, rs, trail, n, T, iv, irs, intake) {
+    trail = S[1]; rs = ""; plat = ""; intake = "-"
     if (setting == "-") rs = R[1]
     else {
-        nw = split(setting, w, " "); v = w[1]; base = (nw >= 2) ? w[2] : ""
-        if (v == A[1]) rs = R[2]
-        else if (!isadapter(v)) rs = R[3]
-        else {
-            plat = v; trail = trail " " S[2]
-            if (callst("git-remote") != "ok" || nout["git-remote"] < 1) rs = R[3]
+        nw = split(setting, w, " "); v = w[1]
+        if (v == A[1]) {
+            if (nw == 1) rs = R[2]
             else {
-                parseurl(trim(o["git-remote", 1]))
-                if (plat == A[2]) { if (!(uhost == "github.com" || listed("gh-auth-status", uhost))) rs = R[3] }
-                else if (plat == A[3]) {
-                    if (base == "") { if (uscheme == "http" || uscheme == "https") base = uscheme "://" uhostport; else rs = R[3] }
-                    if (rs == "") {
-                        cs = callst("gl-version")
-                        if (token != "set") rs = R[4]
-                        else if (cs == "missing") rs = "missing-call"
-                        else if (cs == "fail") rs = R[6]
-                        else {
-                            code = lastline("gl-version"); body = bodyof("gl-version")
-                            if (code == "200") { if (index(body, "\"version\":\"") > 0) ver = jstr(body, "version"); else rs = R[3] }
-                            else if (code == "401") rs = R[4]
-                            else if (code ~ /^5[0-9][0-9]$/) rs = R[6]
-                            else rs = R[3]
-                        }
-                    }
-                }
-                else rs = R[3]
-            }
-            if (rs == "") {
-                trail = trail " " S[3]
-                if (plat == A[2]) {
-                    cs = callst("gh-version")
-                    if (cs == "fail") rs = R[6]
-                    else if (cs == "ok") { cs = callst("gh-auth-status"); if (cs == "fail") rs = R[4]; else if (cs == "ok") { cs = callst("gh-repo-view"); if (cs == "fail") rs = R[5] } }
-                    if (cs == "missing") rs = "missing-call"
-                } else {
-                    split(ver, vv, ".")
-                    if (vv[1] + 0 < 14 || (vv[1] + 0 == 14 && vv[2] + 0 < 9)) rs = R[3]
-                    else {
-                        cs = callst("gl-project")
-                        if (cs == "missing") rs = "missing-call"
-                        else if (cs == "fail") rs = R[6]
-                        else {
-                            code = lastline("gl-project")
-                            if (code == "200") rs = ""
-                            else if (code == "401") rs = R[4]
-                            else if (code == "403" || code == "404") rs = R[5]
-                            else if (code ~ /^5[0-9][0-9]$/) rs = R[6]
-                            else rs = R[3]
-                        }
-                    }
-                }
+                iv = w[2]
+                if (iv == A[1] || !isadapter(iv) || nw > ((iv == A[3]) ? 3 : 2)) rs = R[3]
+                else { rs = R[2]; irs = probe(iv, (nw >= 3) ? w[3] : ""); intake = (irs == "") ? iv : irs }
             }
         }
+        else if (!isadapter(v)) rs = R[3]
+        else if (nw > ((v == A[3]) ? 2 : 1)) rs = R[3]
+        else { plat = v; rs = probe(v, (nw >= 2) ? w[2] : ""); trail = trail ptrail }
     }
     if (rs != "") { trail = trail " " S[4]; plat = A[1] }
-    got = plat " / " trail " / " ((rs == "") ? "-" : rs)
-    want = wad " / " wtr " / " wre
+    got = plat " / " trail " / " ((rs == "") ? "-" : rs) " / " intake
+    want = wad " / " wtr " / " wre " / " wint
     n = split(trail, T, " ")
     concl = T[n]; if (T[n] == S[4] && n >= 2) concl = concl " " T[n - 1]
     if (rs != "") concl = concl " " rs
     created = "-"; lkeys = "-"
 }
-function convert(   i, w, k, st, p, ttl, n, since, maxc, connected, doc, ptr, cep, isT, tgt, nt, s, c, ob, j, num, ti, hd, hc, hn, ht, unp, tdf, dup, pb, pg, stop, sname, res, plan, att, e, eT, enm, cnm, sb, f, lk, pt) {
+# 유입 — 섞인 꼴의 후보 거르기(M112 · 조각 「유입만 연결」의 「후보에서 빼기」 · GitHub 응답 꼴만). 후보 목록 호출의 이름은 `tracker-intake-items:`의 첫 이름이다.
+# 목록을 읽지 못하면(호출 없음 · 종료 코드 · JSON 배열이 아님) `tracker-intake-alerts:`의 둘째 이름. 아니면 맨 바깥 객체마다(중괄호 깊이로 자른다 — 라벨이 안쪽 객체다)
+# `tracker-labels:`의 라벨이 하나라도 붙었거나, 릴리즈 표지가 없는 로컬 마일스톤 문서의 흡수 구획(local-absorb)이 든 번호면 뺀다. 남은 번호를 작은 차례로(없으면 -).
+function intake(   c, s, i, j, d, ch, ob, w, n, t, rel, ab, out, num, nm, p, skip, nn, a, k) {
+    c = IT[1]; want = wint; created = "-"; lkeys = "-"
+    if (callst(c) != "ok") { got = AL[2]; concl = AL[2]; return }
+    s = trim(allout(c)); if (substr(s, 1, 1) != "[" || substr(s, length(s)) != "]") { got = AL[2]; concl = AL[2]; return }
+    split("", rel); split("", ab)
+    for (i = 1; i <= nlc; i++) { split(LC[i], w, " "); if (w[2] == "unreleased") rel[w[1]] = 1 }
+    for (i = 1; i <= nla; i++) { n = split(LA[i], w, " "); if (w[1] in rel) for (j = 2; j <= n; j++) { t = w[j]; sub(/^#/, "", t); ab[t] = 1 } }
+    nn = 0; d = 0; ob = ""
+    for (i = 2; i < length(s); i++) {
+        ch = substr(s, i, 1)
+        if (ch == "{") { d++; if (d == 1) { ob = ""; continue } }
+        else if (ch == "}") {
+            d--
+            if (d == 0) {
+                num = jnum(ob, "number"); skip = (num == "" || (num in ab)); p = ob
+                while (!skip && (j = index(p, "\"name\":\"")) > 0) { p = substr(p, j + 8); k = index(p, "\""); nm = substr(p, 1, k - 1); p = substr(p, k + 1); if (nm in TLB) skip = 1 }
+                if (!skip) { nn++; a[nn] = num + 0 }
+                continue
+            }
+        }
+        if (d >= 1) ob = ob ch
+    }
+    for (i = 2; i <= nn; i++) { t = a[i]; j = i - 1; while (j >= 1 && a[j] > t) { a[j + 1] = a[j]; j-- } a[j + 1] = t }
+    out = ""; for (i = 1; i <= nn; i++) out = out (i > 1 ? " " : "") a[i]
+    got = (out == "") ? "-" : out; concl = "candidates"
+}
+function convert(   i, w, k, st, p, ttl, n, since, maxc, connected, doc, ptr, cep, isT, tgt, nt, s, c, ob, j, num, ti, hd, hc, hn, ht, unp, tdf, dup, pb, pg, stop, sname, res, plan, att, e, eT, enm, cnm, sb, f, lk, pt, afl, lr) {
     split("", doc); split("", ptr); split("", cep); split("", isT); split("", hc); split("", hn); split("", ht); split("", pg); split("", res); split("", hs)
     since = -1; maxc = 0; tgt = ""
     for (i = 1; i <= nle; i++) {
@@ -8466,15 +8510,19 @@ function convert(   i, w, k, st, p, ttl, n, since, maxc, connected, doc, ptr, ce
         if (res[k] == C[1]) created = created (created == "" ? "" : " ") k
         if (index(" " concl " ", " " res[k] " ") == 0) concl = concl (concl == "" ? "" : " ") res[k]
     }
-    att = ""
+    att = ""; afl = ""
     for (i = 1; i <= nt; i++) {
         k = w[i]; if (!(k in cep) || cep[k] == "-") continue
         e = cep[k]; eT = (e in isT)
         if (!eT && !(e in hc)) continue
         if (res[k] == C[1] || !((e in hc) || (e in pg))) { att = att (att == "" ? "" : " ") k ">" e; continue }
         enm = (e in pg) ? pg[e] : hn[e]; cnm = (k in pg) ? pg[k] : hn[k]
-        if (!linked(enm, cnm)) att = att (att == "" ? "" : " ") k ">" e
+        lr = linked(enm, cnm)
+        if (lr < 0) afl = afl " " k
+        else if (!lr) att = att (att == "" ? "" : " ") k ">" e
     }
+    # 매달림을 읽지 못하면 멈춘다 — 멈춤 차례의 맨 끝(M112 · `rf-150` · 결론 이름은 선언의 여덟째).
+    if (afl != "") { stop = C[8] " " sortkeys(afl); got = "stop=" stop; concl = C[8]; created = "-"; return }
     pt = ""
     for (i = 1; i <= nt; i++) { k = w[i]; if (!(k in ptr)) pt = pt (pt == "" ? "" : " ") k }
     got = "stop=- plan=" plan " attach=" ((att == "") ? "-" : att) " pointer=" ((pt == "") ? "-" : pt)
@@ -8483,6 +8531,7 @@ function convert(   i, w, k, st, p, ttl, n, since, maxc, connected, doc, ptr, ce
 BEGIN {
     while ((getline fkf < list) > 0) ARGV[ARGC++] = fkf
     FS = "\n"; ns = split(steps, S, " "); nr = split(reasons, R, " "); na = split(adapters, A, " "); nc = split(results, C, " "); fname = ""
+    nit = split(items, IT, " "); nal = split(alerts, AL, " "); nlb = split(labels, LBN, " "); for (i = 1; i <= nlb; i++) TLB[LBN[i]] = 1
 }
 FNR == 1 { if (fname != "") flush(); reset(); fname = FILENAME; sub(/^.*\//, "", fname); sub(/\.txt$/, "", fname) }
 {
@@ -8499,6 +8548,7 @@ FNR == 1 { if (fname != "") flush(); reset(); fname = FILENAME; sub(/^.*\//, "",
     else if (key == "after") after = val
     else if (key == "local-epic") LE[++nle] = val
     else if (key == "local-cycle") LC[++nlc] = val
+    else if (key == "local-absorb") LA[++nla] = val
     else if (key == "expect") { split(val, cw, " "); wplan = wplan (wplan == "" ? "" : " ") cw[1] "=" cw[2] }
     else if (key == "expect-stop") wstop = val
     else if (key == "expect-attach") wattach = val
@@ -8506,10 +8556,11 @@ FNR == 1 { if (fname != "") flush(); reset(); fname = FILENAME; sub(/^.*\//, "",
     else if (key == "expect-adapter") wad = val
     else if (key == "expect-trail") wtr = val
     else if (key == "expect-reason") wre = val
+    else if (key == "expect-intake") wint = val
 }
 function flush() {
     got = "bad-kind"; want = "-"; concl = "-"; created = "-"; lkeys = "-"
-    if (kind == "detect") detect(); else if (kind == "convert") convert()
+    if (kind == "detect") detect(); else if (kind == "convert") convert(); else if (kind == "intake") intake()
     if (concl == "") concl = "-"
     print fname "\t" kind "\t" got "\t" want "\t" concl "\t" created "\t" lkeys "\t" after "\t" ((adapter == "") ? "-" : adapter)
 }
@@ -8529,7 +8580,8 @@ fk_table() { # <디렉터리> [조각] → 픽스처마다 한 줄「이름 TAB 
     [ -s "$SBX/fk-list.txt" ] || return 0
     LC_ALL=C awk -v list="$SBX/fk-list.txt" -v steps="$(dn_names "$TDS_KEY" "$_fkt" | LC_ALL=C tr '\n' ' ')" \
         -v reasons="$(dn_names "$TLR_KEY" "$_fkt" | LC_ALL=C tr '\n' ' ')" -v adapters="$(dn_names "$ADP_KEY" "$_fkt" | LC_ALL=C tr '\n' ' ')" \
-        -v results="$(dn_names "$TCR_KEY" "$_fkt" | LC_ALL=C tr '\n' ' ')" "$FK_AWK" < /dev/null
+        -v results="$(dn_names "$TCR_KEY" "$_fkt" | LC_ALL=C tr '\n' ' ')" -v items="$(dn_names "$TIT_KEY" "$_fkt" | LC_ALL=C tr '\n' ' ')" \
+        -v alerts="$(dn_names "$TIA_KEY" "$_fkt" | LC_ALL=C tr '\n' ' ')" -v labels="$(dn_names "$TLB_KEY" "$_fkt" | LC_ALL=C tr '\n' ' ')" "$FK_AWK" < /dev/null
 }
 fk_sum() { # <표 파일> <mis|uncov|idem|pairs|pairad> [종류] [이름 목록] → 걸린 이름(공백으로 가름 · 없으면 none) 또는 pairs의 「짝 수 목록 키를 낸 픽스처 수」. pairad는 after 짝을 가진 그 종류의 픽스처가 없는 어댑터 이름
     LC_ALL=C awk -F '\t' -v mode="$2" -v kd="${3:-}" -v names="${4:-}" '
@@ -8565,18 +8617,18 @@ fk_sum() { # <표 파일> <mis|uncov|idem|pairs|pairad> [종류] [이름 목록]
 fk_count() { # <none 또는 공백으로 가른 이름> → 이름 수
     if [ "$1" = none ]; then echo 0; else printf '%s\n' $1 | grep -c .; fi
 }
-fk_pc() { # <디렉터리> [조각] → ok(디렉터리가 있고 판별 · 변환 픽스처가 하나 이상씩이며 이름 선언 넷이 비지 않았다) · no
+fk_pc() { # <디렉터리> [조각] → ok(디렉터리가 있고 판별 · 변환 · 유입 픽스처가 하나 이상씩이며 이름 선언 여섯이 비지 않았다 — 유입 둘은 M112) · no
     [ -n "$1" ] && [ -d "$1" ] || { echo no; return 0; }
     _fkpt=${2:-$CONV_TRK}
-    _fkpd=0; _fkpc=0
+    _fkpd=0; _fkpc=0; _fkpi=0
     while IFS= read -r _fkpf; do [ -n "$_fkpf" ] || continue
         _fkpk=$(LC_ALL=C awk 'NR == 1 { sub(/\r$/, ""); print; exit }' "$_fkpf")
-        case $_fkpk in 'kind: detect') _fkpd=$((_fkpd + 1)) ;; 'kind: convert') _fkpc=$((_fkpc + 1)) ;; esac
+        case $_fkpk in 'kind: detect') _fkpd=$((_fkpd + 1)) ;; 'kind: convert') _fkpc=$((_fkpc + 1)) ;; 'kind: intake') _fkpi=$((_fkpi + 1)) ;; esac
     done <<FKPC
 $(fk_files "$1")
 FKPC
-    for _fkpk in "$TDS_KEY" "$TLR_KEY" "$ADP_KEY" "$TCR_KEY"; do [ -n "$(dn_names "$_fkpk" "$_fkpt")" ] || _fkpd=0; done
-    if [ "$_fkpd" -gt 0 ] && [ "$_fkpc" -gt 0 ]; then echo ok; else echo no; fi
+    for _fkpk in "$TDS_KEY" "$TLR_KEY" "$ADP_KEY" "$TCR_KEY" "$TIT_KEY" "$TIA_KEY"; do [ -n "$(dn_names "$_fkpk" "$_fkpt")" ] || _fkpd=0; done
+    if [ "$_fkpd" -gt 0 ] && [ "$_fkpc" -gt 0 ] && [ "$_fkpi" -gt 0 ]; then echo ok; else echo no; fi
 }
 fk_hygiene() { # <디렉터리> → 위생을 어긴 픽스처 이름(첫 줄이 kind 줄이 아니다 · origin 줄이 정확히 하나가 아니다 · origin이 synthetic도 아니고 레포의 파일도 아니다 · 탭 · 인쇄 가능 ASCII 밖의 바이트 · 여섯 자리 이상 숫자열 · 토큰 · 노드 ID · 아바타 꼴) · 없으면 none
     fk_files "$1" > "$SBX/fk-hlist.txt"
@@ -8584,7 +8636,7 @@ fk_hygiene() { # <디렉터리> → 위생을 어긴 픽스처 이름(첫 줄이
     LC_ALL=C awk -v list="$SBX/fk-hlist.txt" -v root="$ROOT" '
         BEGIN { while ((getline f < list) > 0) { ARGV[ARGC++] = f; nf++; L[nf] = f } out = "" }
         function fin(   b) { if (cf == "") return; if (bad || norig != 1) { b = cf; sub(/^.*\//, "", b); out = out (out == "" ? "" : " ") b } }
-        FNR == 1 { fin(); cf = FILENAME; seen[cf] = 1; bad = 0; norig = 0; t = $0; sub(/\r$/, "", t); if (t != "kind: detect" && t != "kind: convert") bad = 1 }
+        FNR == 1 { fin(); cf = FILENAME; seen[cf] = 1; bad = 0; norig = 0; t = $0; sub(/\r$/, "", t); if (t != "kind: detect" && t != "kind: convert" && t != "kind: intake") bad = 1 }
         {
             s = $0; sub(/\r$/, "", s)
             if (s ~ /[^\t -~]/) bad = 1
@@ -8619,8 +8671,48 @@ fk_wire() { # <키> → 조각 사본에서 그 선언의 첫 이름을 zzz-wire
     LC_ALL=C awk -v k="\`$1\`" -v o="$_fkw1" '{ i = index($0, k); if (i > 0 && o != "") { t = substr($0, i + length(k)); j = index(t, " " o); if (j > 0) $0 = substr($0, 1, i + length(k) - 1) substr(t, 1, j) "zzz-wired" substr(t, j + 1 + length(o)) } print }' "$CONV_TRK" > "$_fkwf"
     printf '%s' "$_fkwf"
 }
+fk_items_bad() { # [조각] → `tracker-intake-items:`의 이름 가운데 `tracker-read-items:` · `tracker-write-items:`의 이름이 아닌 것의 수(M112 리뷰 차단 1 — 이름 하나하나가 선언된 항목이다)
+    _fkib="${1:-$CONV_TRK}"
+    dn_names "$RDI_KEY" "$_fkib" > "$SBX/fk-rw.txt"; dn_names "$WRI_KEY" "$_fkib" >> "$SBX/fk-rw.txt"
+    dn_names "$TIT_KEY" "$_fkib" | LC_ALL=C grep -vxF -f "$SBX/fk-rw.txt" | LC_ALL=C grep -c .
+}
+fk_writes_missing() { # [조각] → `tracker-intake-writes:`가 결론마다 부르는 쓰기(값 `none` 밖) 가운데 `tracker-intake-items:`에 없는 것의 수(반대 방향 — 유입 쓰기가 유입 어댑터 표로 간다)
+    _fkwm="${1:-$CONV_TRK}"
+    dn_names "$TIT_KEY" "$_fkwm" > "$SBX/fk-it.txt"
+    dn_names "$IWW_KEY" "$_fkwm" | LC_ALL=C sed 's/^[^=]*=//' | LC_ALL=C grep -vx 'none' | LC_ALL=C grep -vxF -f "$SBX/fk-it.txt" | LC_ALL=C grep -c .
+}
+fk_items_scope() { # [조각] → `tracker-intake-items:`의 범위 어긋남 수(M112 리뷰 라운드 1 차단 1) — 선언된 읽기 가운데 `rd-intake-` 이름이 빠진 수 + 선언된 읽기 · 쓰기 항목이면서 `rd-intake-` 읽기도 범위 `intake`의 쓰기도 아닌 이름의 수
+    _fkis="${1:-$CONV_TRK}"
+    dn_names "$TIT_KEY" "$_fkis" > "$SBX/fk-is-it.txt"
+    dn_names "$RDI_KEY" "$_fkis" | LC_ALL=C grep '^rd-intake-' > "$SBX/fk-is-rd.txt"
+    cp "$SBX/fk-is-rd.txt" "$SBX/fk-is-exp.txt"
+    dn_names "$WRR_KEY" "$_fkis" | LC_ALL=C awk '{ i = index($0, "="); if (i > 1 && substr($0, i + 1) == "intake") print substr($0, 1, i - 1) }' >> "$SBX/fk-is-exp.txt"
+    dn_names "$RDI_KEY" "$_fkis" > "$SBX/fk-is-rw.txt"; dn_names "$WRI_KEY" "$_fkis" >> "$SBX/fk-is-rw.txt"
+    _fkis1=$(LC_ALL=C grep -vxF -f "$SBX/fk-is-it.txt" "$SBX/fk-is-rd.txt" | LC_ALL=C grep -c .)
+    _fkis2=$(LC_ALL=C grep -xF -f "$SBX/fk-is-rw.txt" "$SBX/fk-is-it.txt" | LC_ALL=C grep -vxF -f "$SBX/fk-is-exp.txt" | LC_ALL=C grep -c .)
+    echo $((_fkis1 + _fkis2))
+}
+fk_rename() { # <키> <옛 이름> <새 이름 — 비면 지운다> → 조각 사본에서 그 선언 줄의 그 이름 하나를 바꾼다(M112 리뷰 통제)
+    _fkrf="$SBX/conv-trk-rename.md"
+    LC_ALL=C awk -v k="\`$1\`" -v o="$2" -v n="$3" '{ i = index($0, k); if (i > 0) { t = substr($0, i + length(k)) " "; j = index(t, " " o " "); if (j > 0) { r = (n == "") ? " " : " " n " "; t = substr(t, 1, j - 1) r substr(t, j + length(o) + 2) } sub(/ $/, "", t); $0 = substr($0, 1, i + length(k) - 1) t } print }' "$CONV_TRK" > "$_fkrf"
+    printf '%s' "$_fkrf"
+}
 fk_readme_bad() { # <디렉터리> → `rc_readme_bad`를 그 디렉터리에 건 값. 디렉터리가 비면(선언이 없다) 1 — 빈 인자의 `rc_readme_bad`는 보관 디렉터리 전부를 보므로 그대로 넘기면 공허하다
     if [ -n "$1" ]; then rc_readme_bad "$1"; else echo 1; fi
+}
+fk_sub() { # <디렉터리> <종류> <줄 머리> <찾을 글자> <바꿀 글자> → 그 종류 픽스처의, 그 머리로 시작하는 줄마다 찾을 글자를 모두 바꾼다(글자 그대로 · M112 통제)
+    fk_files "$1" | while IFS= read -r _fksf; do [ -n "$_fksf" ] || continue
+        LC_ALL=C awk -v k="kind: $2" -v h="$3" -v a="$4" -v b="$5" 'NR == 1 { t = $0; sub(/\r$/, "", t); ok = (t == k) }
+            { sub(/\r$/, ""); if (ok && index($0, h) == 1) { r = ""; s = $0; while ((i = index(s, a)) > 0) { r = r substr(s, 1, i - 1) b; s = substr(s, i + length(a)) } $0 = r s } print }' "$_fksf" > "$_fksf.tmp" && mv "$_fksf.tmp" "$_fksf"
+    done
+}
+fk_drop() { # <디렉터리> <종류> <줄 머리> → 그 종류 픽스처에서 그 머리로 시작하는 줄을 모두 지운다(M112 통제)
+    fk_files "$1" | while IFS= read -r _fkdf; do [ -n "$_fkdf" ] || continue
+        LC_ALL=C awk -v k="kind: $2" -v h="$3" 'NR == 1 { t = $0; sub(/\r$/, "", t); ok = (t == k) } { sub(/\r$/, ""); if (ok && index($0, h) == 1) next; print }' "$_fkdf" > "$_fkdf.tmp" && mv "$_fkdf.tmp" "$_fkdf"
+    done
+}
+fk_up() { # <사본 표> → 사본의 유입 불일치 수가 실물보다 크면 up, 아니면 same
+    if [ "$(fk_count "$(fk_sum "$1" mis intake)")" -gt "$(fk_count "$(fk_sum "$SBX/fk-real.tsv" mis intake)")" ]; then echo up; else echo same; fi
 }
 cv_stray() { # [루트] → 스킬 문서의 백틱 `cv-` 토큰 가운데 `tracker-convert-results:`의 이름이 아닌 것의 수(`dx_stray`와 같은 꼴)
     dn_names "$TCR_KEY" "$CONV_TRK" > "$SBX/fk-cv.txt"
@@ -8702,6 +8794,41 @@ _fkla=$(dn_names "$ADP_KEY" "$CONV_TRK" | tail -1)
 fk_pick "$SBX/fk-c32" "adapter: $_fkla" all | while IFS= read -r _fkf; do [ -n "$_fkf" ] && fk_edit "$_fkf" 'after:' 'after: -'; done
 fk_table "$SBX/fk-c32" > "$SBX/fk-c32.tsv"
 chk "X32: 통제 - 마지막 어댑터 픽스처의 after 줄을 지운 사본에서 짝이 없는 어댑터가 하나 는다" "$(( $(fk_count "$(fk_sum "$SBX/fk-c32.tsv" pairad convert "$_fkta")") - $(fk_count "$(fk_sum "$SBX/fk-real.tsv" pairad convert "$_fkta")") ))" "1"
+# (X42 · M112) 유입 — 섞인 꼴의 후보 거르기(조각 「유입만 연결」의 「후보에서 빼기」). 픽스처마다 남는 후보 번호(또는 알림 이름)가 기대와 같다.
+chk "X42: 본 검사 - 유입 픽스처마다 참조 구현의 남는 후보가 기대와 같다" "$(fk_sum "$SBX/fk-real.tsv" mis intake)" "none"
+# 통제 — 기대 하나를 뒤집은 사본(차이 1) · 미릴리즈 조건(released를 unreleased로) · 흡수 구획 줄(local-absorb를 지운다) · 선언 배선(tracker-intake-items 첫 이름) · 라벨 거르기(tide: 라벨 이름을 바꾼다).
+fk_copy "$FK_DIR" "$SBX/fk-c43"
+_fkf43=$(fk_pick "$SBX/fk-c43" 'kind: intake' first)
+fk_edit "$_fkf43" 'expect-intake:' 'expect-intake: zz-flipped'
+fk_table "$SBX/fk-c43" > "$SBX/fk-c43.tsv"
+chk "X43: 통제 - 유입 픽스처 하나의 기대를 뒤집은 사본에서 유입 불일치가 하나 는다" "$(( $(fk_count "$(fk_sum "$SBX/fk-c43.tsv" mis intake)") - $(fk_count "$(fk_sum "$SBX/fk-real.tsv" mis intake)") ))" "1"
+fk_copy "$FK_DIR" "$SBX/fk-c44"
+fk_sub "$SBX/fk-c44" intake 'local-cycle: ' ' released ' ' unreleased '
+fk_table "$SBX/fk-c44" > "$SBX/fk-c44.tsv"
+chk "X44: 통제 - 유입 픽스처의 릴리즈된 로컬 문서를 미릴리즈로 바꾼 사본에서 유입 불일치가 는다" "$(fk_up "$SBX/fk-c44.tsv")" "up"
+fk_copy "$FK_DIR" "$SBX/fk-c45"
+fk_drop "$SBX/fk-c45" intake 'local-absorb:'
+fk_table "$SBX/fk-c45" > "$SBX/fk-c45.tsv"
+chk "X45: 통제 - 유입 픽스처의 흡수 구획 줄을 지운 사본에서 유입 불일치가 는다" "$(fk_up "$SBX/fk-c45.tsv")" "up"
+fk_table "$FK_DIR" "$(fk_wire "$TIT_KEY")" > "$SBX/fk-c46.tsv"
+chk "X46: 통제 - tracker-intake-items의 첫 이름을 바꾼 조각 사본에서 유입 불일치가 는다" "$(fk_up "$SBX/fk-c46.tsv")" "up"
+fk_copy "$FK_DIR" "$SBX/fk-c47"
+fk_sub "$SBX/fk-c47" intake 'out: ' '"name":"tide:' '"name":"zz:'
+fk_table "$SBX/fk-c47" > "$SBX/fk-c47.tsv"
+chk "X47: 통제 - 유입 픽스처의 tide 라벨 이름을 바꾼 사본에서 유입 불일치가 는다" "$(fk_up "$SBX/fk-c47.tsv")" "up"
+# (X48 · X49 · M112 리뷰 차단 1) 유입 항목 선언의 이름 하나하나 — 참조 구현은 첫 이름만 읽으므로 나머지 이름은 이 두 검사가 묻는다.
+chk "X48: 본 검사 - tracker-intake-items의 이름마다 선언된 읽기 · 쓰기 항목 이름이다" "$(fk_items_bad)" "0"
+chk "X49: 본 검사 - tracker-intake-writes가 부르는 쓰기마다 tracker-intake-items에 든다" "$(fk_writes_missing)" "0"
+_fkitl=$(dn_names "$TIT_KEY" "$CONV_TRK" | tail -1)
+chk "X50: 통제 - tracker-intake-items의 마지막 이름을 선언 밖 이름으로 바꾼 조각 사본에서 X48이 하나 는다" "$(( $(fk_items_bad "$(fk_rename "$TIT_KEY" "$_fkitl" zz-intake-typo)") - $(fk_items_bad) ))" "1"
+chk "X51: 통제 - tracker-intake-items의 마지막 이름을 지운 조각 사본에서 X49가 하나 는다" "$(( $(fk_writes_missing "$(fk_rename "$TIT_KEY" "$_fkitl" '')") - $(fk_writes_missing) ))" "1"
+# (X52~X54 · M112 리뷰 라운드 1 차단 1) 유입 항목 선언의 범위 — X48은 소속, X49는 쓰기 쪽 빠짐만 묻는다. 읽기 쪽 빠짐(`rd-intake-` 읽기)과
+# 유입 밖 항목의 섞임(선언된 읽기 · 쓰기 항목이지만 `rd-intake-` 읽기도 범위 `intake`의 쓰기도 아니다)은 X52가 묻는다. 기준 집합은 선언에서 파생한다.
+chk "X52: 본 검사 - tracker-intake-items에 rd-intake- 읽기가 빠짐없이 들고 유입 밖 항목이 섞이지 않는다" "$(fk_items_scope)" "0"
+_fkitr=$(dn_names "$TIT_KEY" "$CONV_TRK" | LC_ALL=C grep '^rd-intake-' | tail -1)
+_fkwnx=$(dn_names "$WRR_KEY" "$CONV_TRK" | LC_ALL=C awk '{ i = index($0, "="); if (i > 1 && substr($0, i + 1) != "intake") { print substr($0, 1, i - 1); exit } }')
+chk "X53: 통제 - tracker-intake-items의 마지막 rd-intake- 읽기를 지운 조각 사본에서 X52가 하나 는다" "$(( $(fk_items_scope "$(fk_rename "$TIT_KEY" "$_fkitr" '')") - $(fk_items_scope) ))" "1"
+chk "X54: 통제 - tracker-intake-items 끝에 범위 intake 밖의 쓰기 항목 하나를 더한 조각 사본에서 X52가 하나 는다" "$(( $(fk_items_scope "$(fk_rename "$TIT_KEY" "$_fkitl" "$_fkitl $_fkwnx")") - $(fk_items_scope) ))" "1"
 fi
 
 # --- 선언 판정 등록표의 케이스 행 (M86) — 정의는 맨 위 공용 헬퍼 구획에 있다 ----------------

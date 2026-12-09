@@ -1848,6 +1848,15 @@ X|X5|dup|CONV_TRK|tracker-convert-results:|main check - convert-result names are
 X|X6|def|CONV_TRK|tracker-convert-results:|main check - every convert-result name has exactly one definition item
 X|X7|orphan|CONV_TRK|tracker-convert-results:|main check - every convert-result definition item has a declared name (0 orphans)
 X|X8|order|CONV_TRK|tracker-convert-results:|main check - convert-result definition items follow the declared name order
+X|X33|count|CONV_TRK|tracker-intake-items:|exactly one tracker-intake-items declaration line
+X|X34|seps|CONV_TRK|tracker-intake-items:|no forbidden separator in the tracker-intake-items declaration tail
+X|X35|dup|CONV_TRK|tracker-intake-items:|main check - intake item names are unique
+X|X36|count|CONV_TRK|tracker-intake-alerts:|exactly one tracker-intake-alerts declaration line
+X|X37|seps|CONV_TRK|tracker-intake-alerts:|no forbidden separator in the tracker-intake-alerts declaration tail
+X|X38|dup|CONV_TRK|tracker-intake-alerts:|main check - intake alert names are unique
+X|X39|def|CONV_TRK|tracker-intake-alerts:|main check - every intake alert name has exactly one definition item
+X|X40|orphan|CONV_TRK|tracker-intake-alerts:|main check - every intake alert definition item has a declared name (0 orphans)
+X|X41|order|CONV_TRK|tracker-intake-alerts:|main check - intake alert definition items follow the declared name order
 -|-|cover|CONV|status-items:|N1
 -|-|cover|CONV|autonomy-level:|N2
 -|-|cover|CONV|autonomy-default:|N10
@@ -10475,6 +10484,9 @@ try {
     # Helpers live OUTSIDE the part guard (rf-60).
     $TFD_KEY = 'tracker-fake-dir:'
     $TCR_KEY = 'tracker-convert-results:'
+    $TIT_KEY = 'tracker-intake-items:'   # M112 -- items read and written by the intake adapter's table (the first name is the intake fixtures' candidate-list call)
+    $TIA_KEY = 'tracker-intake-alerts:'  # M112 -- alert names when an intake read fails
+    $TLB_KEY = 'tracker-labels:'
     function FkOeq([string]$a, [string]$b) { return [string]::Equals($a, $b, [System.StringComparison]::Ordinal) }
     function FkTrim([string]$s) { return $s.Trim([char[]]@([char]0x20, [char]0x09)) }
     function FkWords([string]$s) { return @($s -split '[ \t]+' | Where-Object { $_ -ne '' }) }
@@ -10551,7 +10563,8 @@ try {
     }
     function FkParse([string]$path) {
         # -> the fixture as a table: scalar keys, local plan lines, calls (exit code + stdout lines) and expectations.
-        $f = @{ kind = ''; origin = ''; setting = '-'; token = ''; adapter = ''; after = '-'; wstop = '-'; wattach = '-'; wpointer = '-'; wad = ''; wtr = ''; wre = '' }
+        $f = @{ kind = ''; origin = ''; setting = '-'; token = ''; adapter = ''; after = '-'; wstop = '-'; wattach = '-'; wpointer = '-'; wad = ''; wtr = ''; wre = ''; wint = '-' }
+        $f.la = New-Object System.Collections.Generic.List[string]
         $f.le = New-Object System.Collections.Generic.List[string]
         $f.lc = New-Object System.Collections.Generic.List[string]
         $f.wplan = New-Object System.Collections.Generic.List[string]
@@ -10578,6 +10591,7 @@ try {
             elseif (FkOeq $key 'after') { $f.after = $val }
             elseif (FkOeq $key 'local-epic') { [void]$f.le.Add($val) }
             elseif (FkOeq $key 'local-cycle') { [void]$f.lc.Add($val) }
+            elseif (FkOeq $key 'local-absorb') { [void]$f.la.Add($val) }
             elseif (FkOeq $key 'expect') { $cw = @(FkWords $val); [void]$f.wplan.Add($cw[0] + '=' + $cw[1]) }
             elseif (FkOeq $key 'expect-stop') { $f.wstop = $val }
             elseif (FkOeq $key 'expect-attach') { $f.wattach = $val }
@@ -10585,6 +10599,7 @@ try {
             elseif (FkOeq $key 'expect-adapter') { $f.wad = $val }
             elseif (FkOeq $key 'expect-trail') { $f.wtr = $val }
             elseif (FkOeq $key 'expect-reason') { $f.wre = $val }
+            elseif (FkOeq $key 'expect-intake') { $f.wint = $val }
         }
         return $f
     }
@@ -10634,77 +10649,98 @@ try {
     }
     function FkLinked($f, [string]$e, [string]$n, [bool]$gl) {
         # Rerun's "already attached?" -- github: sub-issue numbers one per line; gitlab: the `iid` values of the epic's issue-link array (code 200).
-        if (-not $gl) { return (FkListed $f ('sub-issues-' + $e) $n) }
+        # Returns 1 (attached), 0 (not attached) or -1 (unread: missing call, exit code, gitlab response code) -- the conversion then stops with
+        # `cv-attach-failed` (M112, rf-150; before it an unread link list counted as not attached).
+        if (-not $gl) {
+            $c = 'sub-issues-' + $e
+            if ((FkCall $f $c) -ne 'ok') { return -1 }
+            if (FkListed $f $c $n) { return 1 } else { return 0 }
+        }
         $c = 'links-' + $e
-        if ((FkCall $f $c) -ne 'ok' -or -not (FkOeq (FkLast $f $c) '200')) { return $false }
+        if ((FkCall $f $c) -ne 'ok' -or -not (FkOeq (FkLast $f $c) '200')) { return -1 }
         $s = FkBody $f $c
         while (($i = $s.IndexOf([char]'{')) -ge 0) {
             $s = $s.Substring($i + 1); $j = $s.IndexOf([char]'}'); if ($j -lt 0) { break }
             $ob = $s.Substring(0, $j); $s = $s.Substring($j + 1)
-            if (FkOeq (FkJnum $ob 'iid') $n) { return $true }
+            if (FkOeq (FkJnum $ob 'iid') $n) { return 1 }
         }
-        return $false
+        return 0
+    }
+    function FkProbe($f, [string]$plat, [string]$base, $stp, $rsn, $adp) {
+        # The second and third steps (td-remote, td-reach) for one platform -- the plan's detection and the intake adapter's detection share it (M112).
+        # Returns @{ rs = reason ('' when reached); tr = the steps it went through, each with a leading space }.
+        $tr = ' ' + $stp[1]; $ver = ''
+        if ((FkCall $f 'git-remote') -ne 'ok' -or (FkNout $f 'git-remote') -lt 1) { return @{ rs = [string]$rsn[2]; tr = $tr } }
+        $u = FkUrl (FkTrim $f.outs['git-remote'][0])
+        if (FkOeq $plat $adp[1]) { if (-not ((FkOeq $u.h 'github.com') -or (FkListed $f 'gh-auth-status' $u.h))) { return @{ rs = [string]$rsn[2]; tr = $tr } } }
+        elseif (FkOeq $plat $adp[2]) {
+            if ($base -eq '') { if ((FkOeq $u.scheme 'http') -or (FkOeq $u.scheme 'https')) { $base = $u.scheme + '://' + $u.hp } else { return @{ rs = [string]$rsn[2]; tr = $tr } } }
+            $cs = FkCall $f 'gl-version'
+            if (-not (FkOeq $f.token 'set')) { return @{ rs = [string]$rsn[3]; tr = $tr } }
+            if ($cs -eq 'missing') { return @{ rs = 'missing-call'; tr = $tr } }
+            if ($cs -eq 'fail') { return @{ rs = [string]$rsn[5]; tr = $tr } }
+            $code = FkLast $f 'gl-version'; $body = FkBody $f 'gl-version'
+            if (FkOeq $code '200') { if ($body.IndexOf('"version":"', [System.StringComparison]::Ordinal) -ge 0) { $ver = FkJstr $body 'version' } else { return @{ rs = [string]$rsn[2]; tr = $tr } } }
+            elseif (FkOeq $code '401') { return @{ rs = [string]$rsn[3]; tr = $tr } }
+            elseif ([regex]::IsMatch($code, '^5[0-9][0-9]$')) { return @{ rs = [string]$rsn[5]; tr = $tr } }
+            else { return @{ rs = [string]$rsn[2]; tr = $tr } }
+        }
+        else { return @{ rs = [string]$rsn[2]; tr = $tr } }
+        $tr += ' ' + $stp[2]; $rs = ''
+        if (FkOeq $plat $adp[1]) {
+            $cs = FkCall $f 'gh-version'
+            if ($cs -eq 'fail') { $rs = [string]$rsn[5] }
+            elseif ($cs -eq 'ok') {
+                $cs = FkCall $f 'gh-auth-status'
+                if ($cs -eq 'fail') { $rs = [string]$rsn[3] }
+                elseif ($cs -eq 'ok') { $cs = FkCall $f 'gh-repo-view'; if ($cs -eq 'fail') { $rs = [string]$rsn[4] } }
+            }
+            if ($cs -eq 'missing') { $rs = 'missing-call' }
+            return @{ rs = $rs; tr = $tr }
+        }
+        $vv = $ver.Split([char]'.'); $v1 = FkLead $vv[0]; $v2 = 0; if ($vv.Count -ge 2) { $v2 = FkLead $vv[1] }
+        if ($v1 -lt 14 -or ($v1 -eq 14 -and $v2 -lt 9)) { return @{ rs = [string]$rsn[2]; tr = $tr } }
+        $cs = FkCall $f 'gl-project'
+        if ($cs -eq 'missing') { return @{ rs = 'missing-call'; tr = $tr } }
+        if ($cs -eq 'fail') { return @{ rs = [string]$rsn[5]; tr = $tr } }
+        $code = FkLast $f 'gl-project'
+        if (FkOeq $code '200') { $rs = '' }
+        elseif (FkOeq $code '401') { $rs = [string]$rsn[3] }
+        elseif ((FkOeq $code '403') -or (FkOeq $code '404')) { $rs = [string]$rsn[4] }
+        elseif ([regex]::IsMatch($code, '^5[0-9][0-9]$')) { $rs = [string]$rsn[5] }
+        else { $rs = [string]$rsn[2] }
+        return @{ rs = $rs; tr = $tr }
     }
     function FkDetect($f, $stp, $rsn, $adp) {
-        # Detection, cell by cell of the detection procedure table (README Part X has the map). Output: adapter / trail / reason.
-        $trail = $stp[0]; $rs = ''; $plat = ''; $ver = ''
-        if (FkOeq $f.setting '-') { $rs = $rsn[0] }
+        # Detection, cell by cell of the detection procedure table (README Part X has the map). Output: adapter / trail / reason / intake.
+        # The first word is the plan's adapter. When it is local and a second word follows, that word is the intake adapter (M112, the fragment's
+        # "intake only" subsection) and the plan's conclusion stays tl-forced. Left-over words (a second word after github, a third after gitlab,
+        # anything after local {intake}) and an intake word that is not a tracker adapter name are tl-unsupported. Intake is the intake adapter's
+        # name (reached), its reason (not reached) or - (no intake adapter).
+        $trail = [string]$stp[0]; $rs = ''; $plat = ''; $intake = '-'
+        if (FkOeq $f.setting '-') { $rs = [string]$rsn[0] }
         else {
-            $w = @(FkWords $f.setting); $v = $w[0]; $base = ''; if ($w.Count -ge 2) { $base = $w[1] }
-            if (FkOeq $v $adp[0]) { $rs = $rsn[1] }
-            elseif (-not (FkIn $v $adp)) { $rs = $rsn[2] }
-            else {
-                $plat = $v; $trail += ' ' + $stp[1]
-                if ((FkCall $f 'git-remote') -ne 'ok' -or (FkNout $f 'git-remote') -lt 1) { $rs = $rsn[2] }
+            $w = @(FkWords $f.setting); $v = $w[0]
+            if (FkOeq $v $adp[0]) {
+                if ($w.Count -eq 1) { $rs = [string]$rsn[1] }
                 else {
-                    $u = FkUrl (FkTrim $f.outs['git-remote'][0])
-                    if (FkOeq $plat $adp[1]) { if (-not ((FkOeq $u.h 'github.com') -or (FkListed $f 'gh-auth-status' $u.h))) { $rs = $rsn[2] } }
-                    elseif (FkOeq $plat $adp[2]) {
-                        if ($base -eq '') { if ((FkOeq $u.scheme 'http') -or (FkOeq $u.scheme 'https')) { $base = $u.scheme + '://' + $u.hp } else { $rs = $rsn[2] } }
-                        if ($rs -eq '') {
-                            $cs = FkCall $f 'gl-version'
-                            if (-not (FkOeq $f.token 'set')) { $rs = $rsn[3] }
-                            elseif ($cs -eq 'missing') { $rs = 'missing-call' }
-                            elseif ($cs -eq 'fail') { $rs = $rsn[5] }
-                            else {
-                                $code = FkLast $f 'gl-version'; $body = FkBody $f 'gl-version'
-                                if (FkOeq $code '200') { if ($body.IndexOf('"version":"', [System.StringComparison]::Ordinal) -ge 0) { $ver = FkJstr $body 'version' } else { $rs = $rsn[2] } }
-                                elseif (FkOeq $code '401') { $rs = $rsn[3] }
-                                elseif ([regex]::IsMatch($code, '^5[0-9][0-9]$')) { $rs = $rsn[5] }
-                                else { $rs = $rsn[2] }
-                            }
-                        }
+                    $iv = $w[1]; $lim = 2; if (FkOeq $iv $adp[2]) { $lim = 3 }
+                    if ((FkOeq $iv $adp[0]) -or -not (FkIn $iv $adp) -or $w.Count -gt $lim) { $rs = [string]$rsn[2] }
+                    else {
+                        $rs = [string]$rsn[1]; $ib = ''; if ($w.Count -ge 3) { $ib = $w[2] }
+                        $pr = FkProbe $f $iv $ib $stp $rsn $adp
+                        if ($pr.rs -eq '') { $intake = $iv } else { $intake = [string]$pr.rs }
                     }
-                    else { $rs = $rsn[2] }
                 }
-                if ($rs -eq '') {
-                    $trail += ' ' + $stp[2]
-                    if (FkOeq $plat $adp[1]) {
-                        $cs = FkCall $f 'gh-version'
-                        if ($cs -eq 'fail') { $rs = $rsn[5] }
-                        elseif ($cs -eq 'ok') {
-                            $cs = FkCall $f 'gh-auth-status'
-                            if ($cs -eq 'fail') { $rs = $rsn[3] }
-                            elseif ($cs -eq 'ok') { $cs = FkCall $f 'gh-repo-view'; if ($cs -eq 'fail') { $rs = $rsn[4] } }
-                        }
-                        if ($cs -eq 'missing') { $rs = 'missing-call' }
-                    } else {
-                        $vv = $ver.Split([char]'.'); $v1 = FkLead $vv[0]; $v2 = 0; if ($vv.Count -ge 2) { $v2 = FkLead $vv[1] }
-                        if ($v1 -lt 14 -or ($v1 -eq 14 -and $v2 -lt 9)) { $rs = $rsn[2] }
-                        else {
-                            $cs = FkCall $f 'gl-project'
-                            if ($cs -eq 'missing') { $rs = 'missing-call' }
-                            elseif ($cs -eq 'fail') { $rs = $rsn[5] }
-                            else {
-                                $code = FkLast $f 'gl-project'
-                                if (FkOeq $code '200') { $rs = '' }
-                                elseif (FkOeq $code '401') { $rs = $rsn[3] }
-                                elseif ((FkOeq $code '403') -or (FkOeq $code '404')) { $rs = $rsn[4] }
-                                elseif ([regex]::IsMatch($code, '^5[0-9][0-9]$')) { $rs = $rsn[5] }
-                                else { $rs = $rsn[2] }
-                            }
-                        }
-                    }
+            }
+            elseif (-not (FkIn $v $adp)) { $rs = [string]$rsn[2] }
+            else {
+                $lim = 1; if (FkOeq $v $adp[2]) { $lim = 2 }
+                if ($w.Count -gt $lim) { $rs = [string]$rsn[2] }
+                else {
+                    $plat = $v; $b = ''; if ($w.Count -ge 2) { $b = $w[1] }
+                    $pr = FkProbe $f $v $b $stp $rsn $adp
+                    $rs = [string]$pr.rs; $trail += [string]$pr.tr
                 }
             }
         }
@@ -10714,7 +10750,46 @@ try {
         $concl = $T[$T.Count - 1]
         if ((FkOeq $T[$T.Count - 1] $stp[3]) -and $T.Count -ge 2) { $concl += ' ' + $T[$T.Count - 2] }
         if ($rs -ne '') { $concl += ' ' + $rs }
-        return @{ got = ($plat + ' / ' + $trail + ' / ' + $rso); want = ($f.wad + ' / ' + $f.wtr + ' / ' + $f.wre); concl = $concl; created = '-'; lkeys = '-' }
+        return @{ got = ($plat + ' / ' + $trail + ' / ' + $rso + ' / ' + $intake); want = ($f.wad + ' / ' + $f.wtr + ' / ' + $f.wre + ' / ' + $f.wint); concl = $concl; created = '-'; lkeys = '-' }
+    }
+    function FkIntake($f, $itn, $aln, $lbn) {
+        # Intake -- the mixed form's candidate filter (M112, the fragment's "intake only" subsection, "drop from the candidates"; github response shape only).
+        # The candidate-list call is named by the first tracker-intake-items name. An unread list (missing call, exit code, not a JSON array) is the
+        # second tracker-intake-alerts name. Otherwise each outermost object (cut by brace depth -- labels are inner objects) is dropped when it carries
+        # a tracker-labels label or when its number is in the absorbed block (local-absorb) of a local milestone document without a release mark.
+        # The rest are the numbers in ascending order (- when none).
+        $c = [string]$itn[0]; $fail = [string]$aln[1]
+        $r = @{ got = $fail; want = $f.wint; concl = $fail; created = '-'; lkeys = '-' }
+        if ((FkCall $f $c) -ne 'ok') { return $r }
+        $s = FkTrim (FkAll $f $c)
+        if (-not ($s.StartsWith('[', [System.StringComparison]::Ordinal) -and $s.EndsWith(']', [System.StringComparison]::Ordinal))) { return $r }
+        $rel = OrdSet @(); $ab = OrdSet @(); $tl = OrdSet @($lbn)
+        foreach ($lc in $f.lc) { $w = @(FkWords $lc); if ($w.Count -ge 2 -and (FkOeq $w[1] 'unreleased')) { [void]$rel.Add($w[0]) } }
+        foreach ($la in $f.la) { $w = @(FkWords $la); if ($w.Count -ge 1 -and $rel.Contains($w[0])) { for ($j = 1; $j -lt $w.Count; $j++) { [void]$ab.Add(($w[$j] -replace '^#', '')) } } }
+        $nums = New-Object System.Collections.Generic.List[int]
+        $d = 0; $sb = New-Object System.Text.StringBuilder
+        for ($i = 1; $i -lt $s.Length - 1; $i++) {
+            $ch = $s[$i]
+            if ($ch -eq [char]'{') { $d++; if ($d -eq 1) { [void]$sb.Clear(); continue } }
+            elseif ($ch -eq [char]'}') {
+                $d--
+                if ($d -eq 0) {
+                    $ob = $sb.ToString(); $num = FkJnum $ob 'number'; $skip = ($num -eq '' -or $ab.Contains($num))
+                    $pp = $ob; $key = '"name":"'
+                    while (-not $skip -and ($j = $pp.IndexOf($key, [System.StringComparison]::Ordinal)) -ge 0) {
+                        $pp = $pp.Substring($j + $key.Length); $k = $pp.IndexOf([char]'"'); $nm = $pp.Substring(0, [Math]::Max($k, 0)); $pp = $pp.Substring($k + 1)
+                        if ($tl.Contains($nm)) { $skip = $true }
+                    }
+                    if (-not $skip) { [void]$nums.Add([int]$num) }
+                    continue
+                }
+            }
+            if ($d -ge 1) { [void]$sb.Append($ch) }
+        }
+        $arr = $nums.ToArray(); [System.Array]::Sort($arr)
+        $o = ($arr | ForEach-Object { [string]$_ }) -join ' '
+        if ($o -eq '') { $o = '-' }
+        return @{ got = $o; want = $f.wint; concl = 'candidates'; created = '-'; lkeys = '-' }
     }
     function FkConvert($f, $cvn, $adp) {
         # Conversion per the "conversion" subsection: targets (ms-min-mark only), pairing (list heads + pointer view),
@@ -10784,7 +10859,7 @@ try {
             if (FkOeq $res[$k] $cvn[0]) { [void]$made.Add($k) }
             if (-not (FkIn $res[$k] $cl)) { [void]$cl.Add($res[$k]) }
         }
-        $att = New-Object System.Collections.Generic.List[string]
+        $att = New-Object System.Collections.Generic.List[string]; $afl = New-Object System.Collections.Generic.List[string]
         foreach ($k in $tgt) {
             if (-not $cep.ContainsKey($k) -or (FkOeq $cep[$k] '-')) { continue }
             $e = [string]$cep[$k]; $eT = $isT.ContainsKey($e)
@@ -10792,8 +10867,11 @@ try {
             if ((FkOeq $res[$k] $cvn[0]) -or -not ($hc.ContainsKey($e) -or $pg.ContainsKey($e))) { [void]$att.Add($k + '>' + $e); continue }
             if ($pg.ContainsKey($e)) { $enm = [string]$pg[$e] } else { $enm = [string]$hn[$e] }
             if ($pg.ContainsKey($k)) { $cnm = [string]$pg[$k] } else { $cnm = [string]$hn[$k] }
-            if (-not (FkLinked $f $enm $cnm $gl)) { [void]$att.Add($k + '>' + $e) }
+            $lr = [int](FkLinked $f $enm $cnm $gl)
+            if ($lr -lt 0) { [void]$afl.Add($k) } elseif ($lr -eq 0) { [void]$att.Add($k + '>' + $e) }
         }
+        # An unread attach list stops the conversion -- last in the stop order (M112, rf-150; the eighth declared result name).
+        if ($afl.Count -gt 0) { $st = [string]$cvn[7] + ' ' + (FkSortKeys $afl); return @{ got = ('stop=' + $st); want = $want; concl = [string]$cvn[7]; created = '-'; lkeys = $lko } }
         $pt = New-Object System.Collections.Generic.List[string]
         foreach ($k in $tgt) { if (-not $ptr.ContainsKey($k)) { [void]$pt.Add($k) } }
         $ato = $att -join ' '; if ($ato -eq '') { $ato = '-' }
@@ -10805,11 +10883,12 @@ try {
         # <dir> [fragment] -> one object per fixture: Name / Kind / Got / Want / Concl / Created / LKeys / After.
         $t = RdTrk $trk
         $nStp = @(DnNames $TDS_KEY $t); $nRsn = @(DnNames $TLR_KEY $t); $nAdp = @(DnNames $ADP_KEY $t); $nCvn = @(DnNames $TCR_KEY $t)
+        $nIt = @(DnNames $TIT_KEY $t); $nAl = @(DnNames $TIA_KEY $t); $nLb = @(DnNames $TLB_KEY $t)
         $rows = New-Object System.Collections.Generic.List[object]
         foreach ($p in @(FkFiles $dir)) {
             $f = FkParse $p
             $r = @{ got = 'bad-kind'; want = '-'; concl = '-'; created = '-'; lkeys = '-' }
-            if (FkOeq $f.kind 'detect') { $r = FkDetect $f $nStp $nRsn $nAdp } elseif (FkOeq $f.kind 'convert') { $r = FkConvert $f $nCvn $nAdp }
+            if (FkOeq $f.kind 'detect') { $r = FkDetect $f $nStp $nRsn $nAdp } elseif (FkOeq $f.kind 'convert') { $r = FkConvert $f $nCvn $nAdp } elseif (FkOeq $f.kind 'intake') { $r = FkIntake $f $nIt $nAl $nLb }
             $cc = [string]$r.concl; if ($cc -eq '') { $cc = '-' }
             $ad = [string]$f.adapter; if ($ad -eq '') { $ad = '-' }
             [void]$rows.Add([pscustomobject]@{ Name = [System.IO.Path]::GetFileNameWithoutExtension($p); Kind = $f.kind; Got = [string]$r.got; Want = [string]$r.want; Concl = $cc; Created = [string]$r.created; LKeys = [string]$r.lkeys; After = $f.after; Adapter = $ad })
@@ -10855,16 +10934,16 @@ try {
     }
     function FkCount([string]$s) { if (FkOeq $s 'none') { return 0 }; return @(FkWords $s).Count }
     function FkPc([string]$dir, [string]$trk = '') {
-        # <dir> [fragment] -> ok (the directory exists, at least one detect and one convert fixture, the four name declarations are not empty) / no.
+        # <dir> [fragment] -> ok (the directory exists, at least one detect, one convert and one intake fixture, the six name declarations are not empty -- the intake two are M112) / no.
         if ($dir -eq '' -or -not (Test-Path -LiteralPath $dir -PathType Container)) { return 'no' }
         $t = RdTrk $trk
-        $nd = 0; $nc = 0
+        $nd = 0; $nc = 0; $ni = 0
         foreach ($p in @(FkFiles $dir)) {
             $l1 = [string](@([System.IO.File]::ReadAllLines($p)) | Select-Object -First 1)
-            if (FkOeq $l1 'kind: detect') { $nd++ } elseif (FkOeq $l1 'kind: convert') { $nc++ }
+            if (FkOeq $l1 'kind: detect') { $nd++ } elseif (FkOeq $l1 'kind: convert') { $nc++ } elseif (FkOeq $l1 'kind: intake') { $ni++ }
         }
-        foreach ($k in @($TDS_KEY, $TLR_KEY, $ADP_KEY, $TCR_KEY)) { if (@(DnNames $k $t).Count -eq 0) { $nd = 0 } }
-        if ($nd -gt 0 -and $nc -gt 0) { return 'ok' } else { return 'no' }
+        foreach ($k in @($TDS_KEY, $TLR_KEY, $ADP_KEY, $TCR_KEY, $TIT_KEY, $TIA_KEY)) { if (@(DnNames $k $t).Count -eq 0) { $nd = 0 } }
+        if ($nd -gt 0 -and $nc -gt 0 -and $ni -gt 0) { return 'ok' } else { return 'no' }
     }
     function FkHygiene([string]$dir) {
         # <dir> -> fixtures breaking hygiene (first line is not a kind line / not exactly one origin line / origin neither `synthetic` nor a
@@ -10878,7 +10957,7 @@ try {
             if ($lines.Count -eq 0) { $bad = $true }
             for ($i = 0; $i -lt $lines.Count; $i++) {
                 $s = $lines[$i]; if ($s.EndsWith("`r", [System.StringComparison]::Ordinal)) { $s = $s.Substring(0, $s.Length - 1) }
-                if ($i -eq 0 -and -not ((FkOeq $s 'kind: detect') -or (FkOeq $s 'kind: convert'))) { $bad = $true }
+                if ($i -eq 0 -and -not ((FkOeq $s 'kind: detect') -or (FkOeq $s 'kind: convert') -or (FkOeq $s 'kind: intake'))) { $bad = $true }
                 if ([regex]::IsMatch($s, '[^\t -~]')) { $bad = $true }
                 if ([regex]::IsMatch($s, '[0-9]{6}')) { $bad = $true }
                 if ([regex]::IsMatch($s, 'gh[pousr]_[A-Za-z0-9]|github_pat_|glpat-|node_id|avatars[.]githubusercontent|runners_token')) { $bad = $true }
@@ -10942,12 +11021,76 @@ try {
         FkWriteLines $fx $out
         return $fx
     }
+    function FkItemsBad([string]$t = '') {
+        # [fragment] -> how many tracker-intake-items names are not tracker-read-items / tracker-write-items names (M112 review block 1).
+        if ($t -eq '') { $t = $CONV_TRK }
+        $rw = OrdSet (@(DnNames $RDI_KEY $t) + @(DnNames $WRI_KEY $t))
+        $n = 0; foreach ($x in @(DnNames $TIT_KEY $t)) { if (-not $rw.Contains($x)) { $n++ } }
+        return [string]$n
+    }
+    function FkWritesMissing([string]$t = '') {
+        # [fragment] -> how many writes tracker-intake-writes calls (values other than none) are not tracker-intake-items names.
+        if ($t -eq '') { $t = $CONV_TRK }
+        $it = OrdSet @(DnNames $TIT_KEY $t)
+        $n = 0
+        foreach ($x in @(DnNames $IWW_KEY $t)) { $i = $x.IndexOf([char]'='); $v = $x.Substring($i + 1); if (-not (FkOeq $v 'none') -and -not $it.Contains($v)) { $n++ } }
+        return [string]$n
+    }
+    function FkItemsScope([string]$t = '') {
+        # [fragment] -> scope mismatches of tracker-intake-items (M112 review round 1 block 1): declared reads named rd-intake- that are missing,
+        # plus names that are declared read or write items but neither an rd-intake- read nor a write of range intake.
+        if ($t -eq '') { $t = $CONV_TRK }
+        $it = OrdSet @(DnNames $TIT_KEY $t)
+        $rd = @(@(DnNames $RDI_KEY $t) | Where-Object { ([string]$_).StartsWith('rd-intake-', [System.StringComparison]::Ordinal) })
+        $exp = OrdSet $rd
+        foreach ($x in @(DnNames $WRR_KEY $t)) { $i = $x.IndexOf([char]'='); if ($i -gt 0 -and (FkOeq $x.Substring($i + 1) 'intake')) { [void]$exp.Add($x.Substring(0, $i)) } }
+        $rw = OrdSet (@(DnNames $RDI_KEY $t) + @(DnNames $WRI_KEY $t))
+        $n = 0
+        foreach ($x in $rd) { if (-not $it.Contains([string]$x)) { $n++ } }
+        foreach ($x in @(DnNames $TIT_KEY $t)) { if ($rw.Contains($x) -and -not $exp.Contains($x)) { $n++ } }
+        return [string]$n
+    }
+    function FkRename([string]$key, [string]$old, [string]$new) {
+        # -> a fragment copy where that one name of the declaration line is renamed (removed when new is empty) (M112 review controls).
+        $fx = Join-Path $sbx 'conv-trk-rename.md'
+        $k = ([string][char]0x60) + $key + ([string][char]0x60)
+        $out = New-Object System.Collections.Generic.List[string]
+        foreach ($l in [System.IO.File]::ReadAllLines($CONV_TRK, [System.Text.Encoding]::UTF8)) {
+            $i = $l.IndexOf($k, [System.StringComparison]::Ordinal)
+            if ($i -ge 0) {
+                $t = $l.Substring($i + $k.Length) + ' '; $j = $t.IndexOf(' ' + $old + ' ', [System.StringComparison]::Ordinal)
+                if ($j -ge 0) { $r = ' '; if ($new -ne '') { $r = ' ' + $new + ' ' }; $t = $t.Substring(0, $j) + $r + $t.Substring($j + $old.Length + 2) }
+                if ($t.EndsWith(' ', [System.StringComparison]::Ordinal)) { $t = $t.Substring(0, $t.Length - 1) }
+                $l = $l.Substring(0, $i + $k.Length) + $t
+            }
+            [void]$out.Add($l)
+        }
+        FkWriteLines $fx $out
+        return $fx
+    }
     function FkReadmeBad([string]$dir) {
         # <dir> -> RcReadmeBad on that directory; 1 when the directory is empty (no declaration) -- RcReadmeBad with an empty argument
         #    reads every record directory, so passing it through would be vacuous.
         if ($dir -eq '') { return '1' }
         return (RcReadmeBad $dir)
     }
+    function FkSub([string]$dir, [string]$kind, [string]$head, [string]$from, [string]$to) {
+        # in the fixtures of that kind, replaces every occurrence of `from` by `to` (literally) on lines starting with the head (M112 controls).
+        foreach ($p in @(FkFiles $dir)) {
+            $ls = @([System.IO.File]::ReadAllLines($p)); if ($ls.Count -eq 0 -or -not (FkOeq $ls[0] ('kind: ' + $kind))) { continue }
+            $out = New-Object System.Collections.Generic.List[string]
+            foreach ($l in $ls) { if ($l.StartsWith($head, [System.StringComparison]::Ordinal)) { $l = $l.Replace($from, $to) }; [void]$out.Add($l) }
+            FkWriteLines $p $out
+        }
+    }
+    function FkDrop([string]$dir, [string]$kind, [string]$head) {
+        # removes every line starting with the head from the fixtures of that kind (M112 controls).
+        foreach ($p in @(FkFiles $dir)) {
+            $ls = @([System.IO.File]::ReadAllLines($p)); if ($ls.Count -eq 0 -or -not (FkOeq $ls[0] ('kind: ' + $kind))) { continue }
+            FkWriteLines $p @($ls | Where-Object { -not $_.StartsWith($head, [System.StringComparison]::Ordinal) })
+        }
+    }
+    function FkUp($rows) { if ((FkCount (FkSum $rows 'mis' 'intake')) -gt (FkCount (FkSum $fkReal 'mis' 'intake'))) { return 'up' } else { return 'same' } }
     function CvStray([string]$skBase = '') {
         # [root] -> backticked `cv-` tokens in the skill documents that are not names of `tracker-convert-results:` (same shape as DxStray).
         $cs = OrdSet @(DnNames $TCR_KEY $CONV_TRK)
@@ -11025,6 +11168,37 @@ try {
     $fkc32 = Join-Path $sbx 'fk-c32'; FkCopy $FK_DIR $fkc32
     foreach ($p in @(FkPick $fkc32 ('adapter: ' + [string]$fkAd[$fkAd.Count - 1]) 'all')) { FkEdit $p 'after:' 'after: -' }
     Chk "X32: control - a copy clearing the after lines of the last adapter's fixtures has one more adapter without a pair" ([string]((FkCount (FkSum (FkTable $fkc32) 'pairad' 'convert' $fkTa)) - (FkCount (FkSum $fkReal 'pairad' 'convert' $fkTa)))) '1'
+    # (X42, M112) intake -- the mixed form's candidate filter (the fragment's "intake only" subsection). Per fixture the remaining candidates (or the alert name) equal the expectation.
+    Chk "X42: main check - per intake fixture the reference remaining candidates equal the expectation" (FkSum $fkReal 'mis' 'intake') 'none'
+    # controls -- one flipped expectation (difference 1), the unreleased condition (released -> unreleased), the absorbed-block lines (local-absorb removed),
+    #    declaration wiring (first tracker-intake-items name) and the label filter (tide: label names renamed).
+    $fkc43 = Join-Path $sbx 'fk-c43'; FkCopy $FK_DIR $fkc43
+    FkEdit ([string](@(FkPick $fkc43 'kind: intake' 'first') | Select-Object -First 1)) 'expect-intake:' 'expect-intake: zz-flipped'
+    Chk "X43: control - a copy with one intake expectation flipped has one more intake mismatch" ([string]((FkCount (FkSum (FkTable $fkc43) 'mis' 'intake')) - (FkCount (FkSum $fkReal 'mis' 'intake')))) '1'
+    $fkc44 = Join-Path $sbx 'fk-c44'; FkCopy $FK_DIR $fkc44
+    FkSub $fkc44 'intake' 'local-cycle: ' ' released ' ' unreleased '
+    Chk "X44: control - a copy turning the intake fixtures' released local documents unreleased raises intake mismatches" (FkUp (FkTable $fkc44)) 'up'
+    $fkc45 = Join-Path $sbx 'fk-c45'; FkCopy $FK_DIR $fkc45
+    FkDrop $fkc45 'intake' 'local-absorb:'
+    Chk "X45: control - a copy without the intake fixtures' absorbed-block lines raises intake mismatches" (FkUp (FkTable $fkc45)) 'up'
+    Chk "X46: control - a fragment copy renaming the first tracker-intake-items name raises intake mismatches" (FkUp (FkTable $FK_DIR (FkWire $TIT_KEY))) 'up'
+    $fkc47 = Join-Path $sbx 'fk-c47'; FkCopy $FK_DIR $fkc47
+    FkSub $fkc47 'intake' 'out: ' '"name":"tide:' '"name":"zz:'
+    Chk "X47: control - a copy renaming the tide labels in the intake fixtures raises intake mismatches" (FkUp (FkTable $fkc47)) 'up'
+    # (X48, X49, M112 review block 1) each name of the intake-item declaration -- the reference reads only the first name, so these two ask the rest.
+    Chk "X48: main check - every tracker-intake-items name is a declared read or write item name" (FkItemsBad) '0'
+    Chk "X49: main check - every write tracker-intake-writes calls is a tracker-intake-items name" (FkWritesMissing) '0'
+    $fkItL = [string](@(DnNames $TIT_KEY $CONV_TRK) | Select-Object -Last 1)
+    Chk "X50: control - a fragment copy renaming the last tracker-intake-items name to an undeclared one raises X48 by one" ([string]([int](FkItemsBad (FkRename $TIT_KEY $fkItL 'zz-intake-typo')) - [int](FkItemsBad))) '1'
+    Chk "X51: control - a fragment copy dropping the last tracker-intake-items name raises X49 by one" ([string]([int](FkWritesMissing (FkRename $TIT_KEY $fkItL '')) - [int](FkWritesMissing))) '1'
+    # (X52~X54, M112 review round 1 block 1) scope of the intake-item declaration -- X48 asks membership and X49 only missing writes. Missing
+    # rd-intake- reads and mixed-in non-intake items (declared, but neither an rd-intake- read nor a write of range intake) are X52's. The reference set is derived.
+    Chk "X52: main check - tracker-intake-items holds every rd-intake- read and no non-intake item" (FkItemsScope) '0'
+    $fkItR = [string](@(@(DnNames $TIT_KEY $CONV_TRK) | Where-Object { ([string]$_).StartsWith('rd-intake-', [System.StringComparison]::Ordinal) }) | Select-Object -Last 1)
+    $fkWnx = ''
+    foreach ($x in @(DnNames $WRR_KEY $CONV_TRK)) { $i = $x.IndexOf([char]'='); if ($i -gt 0 -and -not (FkOeq $x.Substring($i + 1) 'intake')) { $fkWnx = $x.Substring(0, $i); break } }
+    Chk "X53: control - a fragment copy dropping the last rd-intake- read of tracker-intake-items raises X52 by one" ([string]([int](FkItemsScope (FkRename $TIT_KEY $fkItR '')) - [int](FkItemsScope))) '1'
+    Chk "X54: control - a fragment copy appending one write item outside range intake to tracker-intake-items raises X52 by one" ([string]([int](FkItemsScope (FkRename $TIT_KEY $fkItL ($fkItL + ' ' + $fkWnx))) - [int](FkItemsScope))) '1'
     }
 
     # --- DECLARATION VERDICT REGISTRY CASE ROWS (M86) -- the definitions live in the shared-helper block at the top -------------
