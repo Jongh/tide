@@ -35,7 +35,7 @@ git commit/tag/push는 **오직 `release`에서만** 일어납니다.
 
 이 원칙은 프롬프트 지시에 더해 tide-guard hook으로 기계적으로 강제됩니다.
 플러그인이 직접 제공하는 PreToolUse hook이 `.tide/phase` 상태 파일을 확인하고,
-`release` 단계가 아닌 동안에는 git commit/tag/push 명령을 차단합니다.
+`release` 단계가 아닌 동안에는 git commit/tag/push 명령과 `git stash`의 쓰기(넣기 · 꺼내기 · 지우기)를 차단합니다.
 또한 각 단계는 시작 전에 전제조건 검사(impl: 마일스톤 존재, review: 완료보고서 존재)를 합니다.
 `release`는 프리플라이트(리뷰 판정 "가능" + 테스트 통과 + 사이트가 있으면 빌드 산출물의 제외 용어 0건)를 통과해야 git 작업을 시작합니다.
 워킹트리 확인과 커버리지 체크는 작업을 멈추지 않습니다. 워킹트리 확인은 목록을 보여 드리고 확인을 받으며, 커버리지 체크는 경고만 드립니다.
@@ -128,7 +128,7 @@ v2.0은 동작을 깨는 major가 아닙니다. 오케스트레이션 에픽(로
   현재 커맨드는 총 13종이며 그중 11종이 2.0 stable입니다. `/tide:debug`(v2.7.0)와 `/tide:convert`(v2.71.0)는 가산되어 2.0 동결 집합에는 들지 않습니다(다음 major에서 stable 승격 후보).
 - 오케스트레이션 규약: 부수효과 분리 불변(fleet은 advisory·fleet-cycle은 release 제외·fleet-verify는 verification-only), 의존성 선언·계약 비교(`.tide/deps`)·통합 훅(`.tide-fleet/integration`) 포맷입니다. 단일 원본은 `docs/conventions.md`입니다.
 - 단계별 규약: 사이클 순서, 부수효과 분리(impl·review는 git 작업 금지·release만 git 조작), 전제조건·프리플라이트입니다. 단일 원본은 `docs/conventions.md`입니다.
-- `.tide/phase`·tide-guard 계약: 상태 파일 `.tide/phase`의 의미(단계명 한 줄)와 tide-guard hook의 차단 규칙(release 단계가 아니면 git commit/tag/push 차단, 상태 파일 부재 시 무차단)입니다. 1.0 그대로 유지합니다(불변).
+- `.tide/phase`·tide-guard 계약: 상태 파일 `.tide/phase`의 의미(단계명 한 줄)와 tide-guard hook의 차단 규칙(release 단계가 아니면 git commit/tag/push 차단, 상태 파일 부재 시 무차단)입니다. 1.0 그대로 유지합니다(불변). v2.75.0부터 `git stash`의 쓰기도 막는데, 이미 금지된 작업을 가드가 더 보게 된 견고화라서 minor로 냈습니다.
 - 보고서·마일스톤 형식: 마일스톤 문서·완료보고서·리뷰보고서·회고 문서의 섹션 구조입니다. 1.0 그대로 유지합니다(불변).
 
 이 계약들은 하위 호환을 지킵니다. **하위 호환을 깨는 변경(호출명 제거·역할 변경·계약 의미 변경 등)은 다음 major(v3.0.0)에서만** 합니다.

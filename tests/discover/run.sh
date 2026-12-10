@@ -6288,6 +6288,45 @@ chk "R4: 픽스처 통제 - 토큰이 새면 잡는다" "$(bk_dup_in "$(bk_fixtu
 chk "R5: 배선 - release 스킬이 선언 이름을 가리킨다" "$(has_token "$REL_SKILL" "$BK_KEY")" "yes"
 fi
 
+# --- 규약 폴백 문면 (M113 · 외부 이슈 #71) ---
+# 규약의 도달 규칙(「멀티 레포 / 대상 레포」 절)은 M58부터 「파일이 있어도 가리킨 절 · 선언이 없으면
+# 설치본을 읽는다」인데, 스킬 문면은 파일 유무만 말하는 옛 꼴로 남아 다운스트림에서 조용히 빈 결과를
+# 냈다(R3의 `coverage-bookkeeping:`이 이미 「그 파일이나 그 선언」으로 적던 갈림). 옛 꼴 구절이 대상
+# 집합의 어느 줄에도 없는지 묻는다. 줄을 넘겨 쪼갠 꼴은 묻지 않는다(경계 — README Part R).
+FB_OLD='그 파일이 없으면'
+FB_NEW='가리킨 절 · 선언이 없으면'
+fb_files() { # → 대상 집합(스킬 본문 · 템플릿 · 규약 문서 집합 · 사이트 문서 · README), 있는 것만
+    for _fbf in "$ROOT"/skills/*/SKILL.md "$ROOT"/skills/*/template.md "$ROOT"/docs/*.md \
+                "$ROOT"/site/docs/*.md "$ROOT/README.md"; do
+        [ -f "$_fbf" ] && printf '%s\n' "$_fbf"
+    done
+}
+fb_count_in() { # <구절> <파일> → 그 구절이 든 줄 수
+    _fbc=$(LC_ALL=C grep -F -c -- "$1" "$2" 2>/dev/null)
+    echo "${_fbc:-0}"
+}
+fb_count_set() { # <구절> → 대상 집합 전체에서 그 구절이 든 줄 수의 합
+    _fbn=0
+    while IFS= read -r _fbf; do
+        [ -n "$_fbf" ] || continue
+        _fbn=$((_fbn + $(fb_count_in "$1" "$_fbf")))
+    done <<FBEOF
+$(fb_files)
+FBEOF
+    echo "$_fbn"
+}
+if part_on R; then
+# (R6) positive-control — 대상 집합을 읽어 새 꼴 구절을 하나 이상 찾는다. 집합이 비거나 읽기가
+# 깨지면 R7은 «옛 꼴 0»으로 공허하게 통과한다.
+chk "R6: 폴백 문면 positive-control(새 꼴 >0)" "$([ "$(fb_count_set "$FB_NEW")" -gt 0 ] && echo ok || echo no)" "ok"
+# (R7) **본 검사.** 옛 꼴 구절(파일 유무만 말하는 폴백)이 대상 집합에 남지 않는다.
+chk "R7: 본 검사 - 옛 꼴 폴백 문면이 대상 집합에 없다" "$(fb_count_set "$FB_OLD")" "0"
+# (R8) 픽스처 통제 — release 스킬 사본에 옛 꼴 한 줄을 심으면 같은 세기가 잡는다.
+_fbx="$SBX/rel-fb.md"
+{ cat "$REL_SKILL"; printf 'zzz %s zzz\n' "$FB_OLD"; } > "$_fbx"
+chk "R8: 픽스처 통제 - 옛 꼴 한 줄을 심으면 잡는다" "$(fb_count_in "$FB_OLD" "$_fbx")" "1"
+fi
+
 # === Part S — 게시 가용성 축 · 게시 불가 종료 선언 정합 (M59) ===========================
 # release 절차가 「닿는 원격이 있다」를 전제해 원격 불가 환경에서 정상 결과가 실패로 보고되던
 # 자리를 M59가 닫았다. 세운 것은 축 둘의 **이름**이고(`push-availability`가 게시 축과 분리된

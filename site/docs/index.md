@@ -30,7 +30,7 @@ tide가 지키는 원칙은 아래와 같습니다.
 - 부수효과 분리: `impl`·`review`는 절대 git 작업을 하지 않고 코드와 보고서만 남깁니다. git commit/tag/push는
   오직 `release`에서만 일어납니다. 이 분리가 있어 의도치 않은 커밋이 사이클 중간에 끼어들지 않습니다.
 - hook으로 기계적 강제: 프롬프트 지시에 더해 tide-guard hook이 `.tide/phase` 상태를 확인합니다.
-  해당 상태가 `release`가 아닌 동안에는 git commit/tag/push를 차단합니다. 다만
+  해당 상태가 `release`가 아닌 동안에는 git commit/tag/push와 `git stash`의 쓰기를 차단합니다. 다만
   **상태 파일이 아직 없는 구간(fresh clone 직후)에는 보호가 없습니다.** 해당 창은 phase가 실제로 기록될 때
   닫히며, 상세는 [개념](concepts.md)에 정리되어 있습니다.
 - 프로젝트 독립성: 특정 언어나 스택에 묶이지 않습니다. 버전 파일도 `Cargo.toml`·`package.json`·

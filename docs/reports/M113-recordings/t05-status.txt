@@ -1,0 +1,91 @@
+# /tide:status in a connected copy (.tide/tracker = github), following installed skill text v2.74.0 (skills/status/SKILL.md) step by step by hand. Read-only toward the tracker.
+# Copy: empty git repo with origin = test repo, .tide/tracker = github, .tide/phase = idle, empty docs/ dirs (no local milestones).
+
+# Detection (tracker-detect-steps: td-explicit td-remote td-reach td-local)
+
+$ cat .tide/tracker
+github
+[exit 0]
+
+$ git remote get-url origin | sed -E 's#^https?://([^/]+)/.*#\1#'
+github.com
+[exit 0]
+
+$ command -v gh >/dev/null && echo gh-present; gh auth status >/dev/null 2>&1; echo auth-exit=$?
+gh-present
+auth-exit=0
+[exit 0]
+
+$ gh repo view --json isPrivate --jq .isPrivate
+true
+[exit 0]
+
+# -> github, connected: no notice line (output row 1 absent).
+
+# milestone item via rd-cycle-latest
+
+$ gh issue list --label tide:cycle --state all --limit 1000 --json number,title,state
+[{"number":17,"state":"CLOSED","title":"M109 — 로컬 계획을 GitHub 이슈로 옮기는 변환을 새 커맨드 `/tide:convert`로 세우고, 시험 레포에서 멱등을 잰다"},{"number":14,"state":"OPEN","title":"M111 — 연결 뒤 트래커에서 만든 사이클"},{"number":13,"state":"OPEN","title":"M110 — draft cycle whose epic is closed"}]
+[exit 0]
+
+# largest M{N}: M111 (#14). release-mark via rd-cycle-doc: read #14 body with the read form
+
+$ gh issue view 14 --json number,title,body,state
+{"body":"## 본문\n\n연결 뒤 milestone이 트래커에만 만든 사이클을 흉내 낸다(로컬 문서 없음).\n\n## 태스크 목록\n\n- [ ] M111-T01: 자리\n","number":14,"state":"OPEN","title":"M111 — 연결 뒤 트래커에서 만든 사이클"}
+[exit 0]
+
+# Read form: required sections ## 목표 / ## 태스크 목록 / ## 완료 기준 / ## 메타데이터
+
+$ gh issue view 14 --json body --jq .body | grep -c '^## 목표$'; gh issue view 14 --json body --jq .body | grep -c '^## 태스크 목록$'; gh issue view 14 --json body --jq .body | grep -c '^## 완료 기준$'; gh issue view 14 --json body --jq .body | grep -c '^## 메타데이터$'
+0
+1
+0
+0
+[exit 1]
+
+$ gh issue list --label tide:cycle --state all --limit 1000 --json title --jq '[.[].title | capture("^M(?<n>[0-9]+) ").n] | group_by(.) | map(select(length>1))'
+[]
+[exit 0]
+
+# -> stop branch 'cycle issue body read form' (missing sections, no duplicate M{N} head).
+
+# Other items: open-epic via rd-epic-open, intake via rd-intake-open, local reads
+
+$ gh issue list --label tide:epic --state open --limit 1000 --json number,title --jq '.[] | "#\(.number) \(.title)"'
+#15 E7 — new local epic written after connecting
+#11 E5 — 사이클 계획을 레포의 이슈 트래커에 두고, 닿지 않을 때만 로컬 문서로 둔다
+#6 E4 — 검증을 줄이지 않고 검증에 드는 시간을 줄인다
+#5 E3 — 남의 저장소에서 도는 tide
+#4 E2 — 낡은 스킬·규약의 구조적 개선
+#3 E1 — 세션을 넘어 흐름을 유지하는 장치
+[exit 0]
+
+$ gh issue list --state open --limit 1000 --json number,labels --jq '[.[] | select([.labels[].name] | map(startswith("tide:")) | any | not)] | length'
+0
+[exit 0]
+
+$ cat .tide/phase; ls .tide/debug-session 2>&1; ls docs/reports; git tag
+idle
+ls: cannot access '.tide/debug-session': No such file or directory
+[exit 0]
+
+$ for d in */; do [ -d "$d.git" ] && echo "$d"; done | wc -l
+0
+[exit 0]
+
+# Status output derived from the installed skill text (output-format table rows 1-8, in order). Next-command rule:
+# no debug session, phase idle; detection ended on the github adapter; rd-cycle-latest chose #14 (M111) and the
+# read form stopped (required sections missing) -> branch "cycle issue body read form" -> rows 5 and 7.
+# Row 1 (notice): absent (connected). Row 4 (intake count): absent (rd-intake-open returned 0). Row 6: absent. Row 8: absent (0 child repos).
+
+| 항목 | 값 |
+|---|---|
+| 마일스톤 | M111 (#14) — 본문을 읽기 꼴로 읽지 못함 |
+| impl 보고서 | 판단하지 않음(계획을 읽지 못함) |
+| review 보고서 | 판단하지 않음(계획을 읽지 못함) |
+| 버전 | 없음 |
+| phase | idle |
+| debug | 보고서 없음 · 세션 없음 |
+열린 줄기: E7 (#15) 외 다섯 — E1 · E2 · E3 · E4 · E5 (속한 마일스톤의 마지막 항목은 이 재현에서 읽지 않았다 — sub_issues 미조회)
+고칠 자리: #14에 ## 목표 · ## 완료 기준 · ## 메타데이터 구획이 없습니다
+다음: 계획을 바로잡은 뒤 /tide:status

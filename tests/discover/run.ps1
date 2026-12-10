@@ -7899,6 +7899,61 @@ try {
     Chk "R5: wiring -- the release skill points at the declaration name" (HasToken $REL_SKILL $BK_KEY) 'yes'
     }
 
+    # --- conventions fallback wording (M113, external issue 71) ---
+    # The reach rule (the multi-repo / target-repo section) says since M58 that a file which
+    # exists but lacks the pointed section / declaration also falls back to the installed copy,
+    # yet the skill wording kept the old form that speaks of file absence only, so downstream
+    # repos got a silently empty result. Ask that the old-form phrase is on no line of the target
+    # set. A form split across lines is not asked (boundary -- README Part R). Phrases are
+    # written as code points (no non-ASCII in this file).
+    $FB_OLD = Uni 0xADF8,0x0020,0xD30C,0xC77C,0xC774,0x0020,0xC5C6,0xC73C,0xBA74
+    $FB_NEW = Uni 0xAC00,0xB9AC,0xD0A8,0x0020,0xC808,0x0020,0x00B7,0x0020,0xC120,0xC5B8,0xC774,0x0020,0xC5C6,0xC73C,0xBA74
+    function FbFiles {
+        $out = New-Object System.Collections.ArrayList
+        $sk = Join-Path $ROOT 'skills'
+        if (Test-Path -LiteralPath $sk) {
+            foreach ($d in @(Get-ChildItem -LiteralPath $sk -Directory)) {
+                foreach ($n in @('SKILL.md', 'template.md')) {
+                    $p = Join-Path $d.FullName $n
+                    if (Test-Path -LiteralPath $p -PathType Leaf) { [void]$out.Add($p) }
+                }
+            }
+        }
+        foreach ($dir in @((Join-Path $ROOT 'docs'), (Join-Path $ROOT 'site\docs'))) {
+            if (Test-Path -LiteralPath $dir) {
+                foreach ($f in @(Get-ChildItem -LiteralPath $dir -File -Filter '*.md')) { [void]$out.Add($f.FullName) }
+            }
+        }
+        $rm = Join-Path $ROOT 'README.md'
+        if (Test-Path -LiteralPath $rm -PathType Leaf) { [void]$out.Add($rm) }
+        return $out.ToArray()
+    }
+    function FbCountIn([string]$phrase, [string]$path) {
+        $n = 0
+        foreach ($l in [System.IO.File]::ReadAllLines($path, [System.Text.Encoding]::UTF8)) {
+            if ($l.IndexOf($phrase, [System.StringComparison]::Ordinal) -ge 0) { $n++ }
+        }
+        return $n
+    }
+    function FbCountSet([string]$phrase) {
+        $n = 0
+        foreach ($p in @(FbFiles)) { $n += (FbCountIn $phrase $p) }
+        return $n
+    }
+    if (PartOn 'R') {
+    # (R6) positive-control -- the target set is read and holds the new-form phrase at least once.
+    Chk "R6: fallback wording positive-control (new form >0)" $(if ((FbCountSet $FB_NEW) -gt 0) { 'ok' } else { 'no' }) 'ok'
+    # (R7) MAIN CHECK -- the old-form phrase (file absence only) is gone from the target set.
+    Chk "R7: main check -- no old-form fallback wording in the target set" ([string](FbCountSet $FB_OLD)) '0'
+    # (R8) control -- plant one old-form line in a release-skill copy; the same count catches it.
+    $fbx = Join-Path $sbx 'rel-fb.md'
+    $fbl = New-Object System.Collections.ArrayList
+    foreach ($l in [System.IO.File]::ReadAllLines($REL_SKILL, [System.Text.Encoding]::UTF8)) { [void]$fbl.Add($l) }
+    [void]$fbl.Add('zzz ' + $FB_OLD + ' zzz')
+    [System.IO.File]::WriteAllLines($fbx, $fbl.ToArray(), (New-Object System.Text.UTF8Encoding($false)))
+    Chk "R8: control -- planting one old-form line is caught" ([string](FbCountIn $FB_OLD $fbx)) '1'
+    }
+
     # === Part S -- publish-availability axis / unpublishable terminal state (M59) ====
     # The release procedure assumed a reachable remote, so a correct tree (add/commit/tag done)
     # was reported as a failure whenever push could not run. M59 closed that by NAMING two things

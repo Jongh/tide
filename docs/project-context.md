@@ -100,11 +100,12 @@
 - **부수효과 분리**: impl·review는 git 작업 금지(코드·보고서만), git commit/tag/push는 release에서만 —
   에픽·회고 문서만의 커밋(`/tide:release docs` · `docs-commit-paths:`)도 같은 release 단계 안의 경로다(M74).
   단일 원본은 `docs/conventions-release.md`의 "문서 커밋 경로" 절
-- **tide-guard**: `.tide/phase`가 `release`가 아니면 git **쓰기**(commit·태그 생성/삭제·push)를 기계적으로
+- **tide-guard**: `.tide/phase`가 `release`가 아니면 git **쓰기**(commit·태그 생성/삭제·push·stash 쓰기)를 기계적으로
   차단(exit 2)하고 git **읽기**(커밋 읽기·태그 목록·메시지 검색·이력 파일 읽기)는 통과시킨다(M28). verb는
   git **서브커맨드 위치**에서만 판정한다 — 옵션 값(`--grep=commit`)·경로(`HEAD:src/tag.rs`)·복합 서브커맨드
   이름(`commit-graph`·`cat-file commit`)의 부분일치는 무시. `tag`는 읽기 옵션만/인자 없음이면 목록(읽기),
-  쓰기 옵션이나 목록 옵션 없는 위치 인자면 생성/삭제(쓰기). 상태 파일이 없으면 차단하지 않음.
+  쓰기 옵션이나 목록 옵션 없는 위치 인자면 생성/삭제(쓰기). `stash`는 `list`·`show`·`create`만 읽기이고 인자 없음 ·
+  옵션 시작 · 그 밖의 하위 서브커맨드는 쓰기(M113 · 외부 이슈 #74). 상태 파일이 없으면 차단하지 않음.
   **입력 선두 잡음 관용**(M42) — ps1 사본은 stdin을 **원시 바이트로 읽어 UTF-8로 직접 디코드**해
   콘솔 입력 코드페이지 축을 없애고, 두 사본 모두 **첫 `{` 앞은 무엇이든 버린다**. 형태를 열거하지
   않으므로 코드페이지가 뭉갠 BOM 부류 전체가 닫힌다(그 전에는 뭉갠 선두에서 `cwd`가 비어 폴백으로
