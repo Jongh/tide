@@ -95,9 +95,9 @@ function Classify($r) {
             $lt = @(& git -C $r tag -l 'v*' 2>$null) | Where-Object { $_ -match '^v[0-9]+(\.[0-9]+){1,3}$' } |
                 Sort-Object { [version]($_.Substring(1)) } | Select-Object -Last 1
             $rp = 'docs/reports/' + $n + '-review.md'
+            # (M114 rf-141) compare the BODY only (up to the first errata heading) -- an errata appended to a released report does not revive it (`review-released`)
             if ($lt -and (& git -C $r ls-tree --name-only $lt -- $rp 2>$null)) {
-                & git -C $r diff --quiet $lt -- $rp 2>$null
-                if ($LASTEXITCODE -eq 0) { return 'milestone-needed' }
+                if ((RrBody (GitBlobBytes $r ($lt + ':' + $rp))) -ceq (RrBody ([System.IO.File]::ReadAllBytes((Join-Path $r $rp))))) { return 'milestone-needed' }
             }
         }
         return 'release-ready'
@@ -128,6 +128,28 @@ function MkTag($r, [string]$name) {
     & git -C $r update-ref ('refs/tags/' + $name) $t
 }
 # (M108 rf-133) a tag ref pointing at a tree that holds one path -- no commit and no blocked verb (the read `git ls-tree` lists the path)
+# (M114 rf-141) the blob's raw bytes -- PowerShell would decode git's stdout with the console code page, so read the byte stream
+function GitBlobBytes($r, [string]$spec) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo 'git'
+    $psi.Arguments = '-C "' + $r + '" cat-file blob "' + $spec + '"'
+    $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $ms = New-Object System.IO.MemoryStream
+    $p.StandardOutput.BaseStream.CopyTo($ms); $p.WaitForExit()
+    if ($p.ExitCode -ne 0) { return ,([byte[]]@()) }
+    return ,($ms.ToArray())
+}
+# the review report's body: lines before the first errata heading ('## ' + U+C815 U+C624 U+D45C), CRs and trailing whitespace dropped
+# (M114 review rec, rework 1 -- an autocrlf checkout writes CRLF over an LF blob; a byte comparison would read it as rewritten)
+function RrBody([byte[]]$b) {
+    $h = '## ' + [string]([char]0xC815 + [char]0xC624 + [char]0xD45C)
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($ln in ((New-Object System.Text.UTF8Encoding($false)).GetString($b).Replace("`r", '') -split "`n")) {
+        if ($ln.StartsWith($h, [System.StringComparison]::Ordinal)) { break }
+        $out.Add($ln)
+    }
+    return ($out -join "`n").TrimEnd()
+}
 function MkTreeTag($r, [string]$name, [string]$path) {
     & git -C $r -c core.autocrlf=false add -- $path
     $t = & git -C $r write-tree
@@ -330,7 +352,7 @@ try {
     Chk "mark only: release argument is the mark (not the review's v0.2.0)" (ReleaseArg (Join-Path $MK 'marked-only')) 'v0.3.0'
     # (M108 rf-133) a cycle that went out without a mark -- its review report sits, unchanged since, in the tree of the last release tag. An older tag
     # whose tree lacks the report stays release-ready (an implementation that treats any tag as "went out" turns red).
-    foreach ($m in @('unmarked-out', 'unmarked-old', 'unmarked-rewritten')) {
+    foreach ($m in @('unmarked-out', 'unmarked-old', 'unmarked-rewritten', 'unmarked-errata', 'unmarked-crlf', 'unmarked-trailing-ws')) {
         $rr = Join-Path $MK $m; GitInit $rr
         W (Join-Path $rr 'docs\milestones\M1.md') '# M1'
         W (Join-Path $rr 'docs\reports\M1-impl.md') '# M1 impl'
@@ -338,6 +360,19 @@ try {
     }
     MkTreeTag (Join-Path $MK 'unmarked-out') 'v0.2.0' 'docs/reports/M1-review.md'
     MkTag (Join-Path $MK 'unmarked-old') 'v0.1.0'
+    # (M114 rf-141) an errata appended to a released review report -- the body is unchanged, so it is still out (a whole-file comparison turns red)
+    $re = Join-Path $MK 'unmarked-errata'
+    MkTreeTag $re 'v0.2.0' 'docs/reports/M1-review.md'
+    [System.IO.File]::AppendAllText((Join-Path $re 'docs\reports\M1-review.md'), ("`n## " + [string]([char]0xC815 + [char]0xC624 + [char]0xD45C) + "`n`n- 2026-12-11 errata`n"), (New-Object System.Text.UTF8Encoding($false)))
+    # (M114 review rec, rework 1) autocrlf checkout -- the tag's blob is LF, the working file is the same body in CRLF; untouched, so it is out
+    $rc = Join-Path $MK 'unmarked-crlf'; $rcf = Join-Path $rc 'docs\reports\M1-review.md'
+    MkTreeTag $rc 'v0.2.0' 'docs/reports/M1-review.md'
+    $l1 = [System.Text.Encoding]::GetEncoding(28591)   # ISO-8859-1 round-trips every byte -- keeps a 5.1 BOM as it is
+    [System.IO.File]::WriteAllBytes($rcf, $l1.GetBytes($l1.GetString([System.IO.File]::ReadAllBytes($rcf)).Replace("`r`n", "`n").Replace("`n", "`r`n")))
+    # (M114 review round 1 minor 5, rework 2) only trailing spaces and a blank line added to the released report's last body line -- out (same as sh)
+    $rt = Join-Path $MK 'unmarked-trailing-ws'
+    MkTreeTag $rt 'v0.2.0' 'docs/reports/M1-review.md'
+    W (Join-Path $rt 'docs\reports\M1-review.md') ("## release verdict`n`n**" + $OK + "** -- rec: **v0.2.0 (minor)**  `n`n")
     # (M108 review blocker 1) a debug release tag carried the 'not ready' round of the review; rework rewrote it as 'ready' -- not gone out yet
     $rw = Join-Path $MK 'unmarked-rewritten'; $rwf = Join-Path $rw 'docs\reports\M1-review.md'; $rv = Get-Content -Raw -Path $rwf
     W $rwf ("## release verdict`n`n**" + $BAD + "** -- blocker 1`n")
@@ -346,6 +381,9 @@ try {
     Chk "no mark + review report in the last tag's tree: already out -> milestone-needed" (Classify (Join-Path $MK 'unmarked-out')) 'milestone-needed'
     Chk "no mark + older tag v0.1.0 whose tree lacks the report: release-ready" (Classify (Join-Path $MK 'unmarked-old')) 'release-ready'
     Chk "no mark + the tag tree holds the review report but rework rewrote it since: release-ready" (Classify (Join-Path $MK 'unmarked-rewritten')) 'release-ready'
+    Chk "no mark + only an errata appended to the released review report: body unchanged, already out -> milestone-needed" (Classify (Join-Path $MK 'unmarked-errata')) 'milestone-needed'
+    Chk "no mark + released review report checked out as CRLF over an LF blob: untouched, already out -> milestone-needed" (Classify (Join-Path $MK 'unmarked-crlf')) 'milestone-needed'
+    Chk "no mark + only trailing spaces and a blank line added to the released review report: body unchanged, already out -> milestone-needed" (Classify (Join-Path $MK 'unmarked-trailing-ws')) 'milestone-needed'
     Chk "no mark (repo-a): release argument is the review recommendation -- regression" (ReleaseArg $A) 'v0.2.0'
     Chk "cross-summary 7 buckets 1:1" (Summarize $P) 'release=2 review=1 impl=1 milestone=1 fix=1 dbgopen=1 dbgrel=1'
 

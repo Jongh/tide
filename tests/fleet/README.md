@@ -2,7 +2,7 @@
 
 `/tide:fleet`(멀티 레포 오케스트레이션 1층)의 **결정적 핵심**을 재현 가능하게 검증하는 하니스다.
 
-**현재 케이스 수 (cases: 52)** — `run.sh` @ **dash**(우분투 `/bin/sh`) · `run.sh` @ **bash**(Git
+**현재 케이스 수 (cases: 55)** — `run.sh` @ **dash**(우분투 `/bin/sh`) · `run.sh` @ **bash**(Git
 Bash) · `run.ps1` @ **Windows PowerShell 5.1** · `run.ps1` @ **pwsh 7** — **네 실행 환경 모두**
 같은 수, FAIL 0.
 
@@ -45,11 +45,11 @@ fleet은 **프롬프트 스킬**이라 실행 바이너리가 없다(tide-guard�
 
 ### 릴리즈 표지 픽스처 (M103 — `rf-129`)
 
-판정이 「가능」인 사이클이 이미 나갔는지 · 릴리즈가 진행 중인지를 마일스톤 문서의 릴리즈 표지(`- released: v{X}`)와 그 버전의 태그로 가르고, 표지가 없으면 그 리뷰 보고서가 마지막 릴리즈 태그의 트리에 있고 그 뒤 바뀌지 않았는지로 가른다(M108).
+판정이 「가능」인 사이클이 이미 나갔는지 · 릴리즈가 진행 중인지를 마일스톤 문서의 릴리즈 표지(`- released: v{X}`)와 그 버전의 태그로 가르고, 표지가 없으면 그 리뷰 보고서가 릴리즈됐는지(`review-released` — 마지막 릴리즈 태그의 트리에 있고 본문이 그 태그 판과 같은가)로 가른다(M108 · M114).
 규칙은 `skills/status/SKILL.md`의 「다음 커맨드 판단 규칙」이다.
 position과 인자의 매핑은 `docs/conventions.md`의 "advisory 계획 규칙" 절이다.
 위 발견 · 교차 요약의 기대값을 바꾸지 않도록 별도 상위 폴더(`marks/`)에 둔다. 리뷰 추천은 v0.2.0, 표지는 v0.3.0이라 인자의 출처가 갈린다.
-태그는 커밋 없이 빈 트리를 가리키는 ref로 만든다(`git update-ref` — 차단 동사 없음). 분류는 읽기 `git tag -l`(표지 없는 갈래는 `git ls-tree` · `git diff --quiet`도)로 본다.
+태그는 커밋 없이 빈 트리를 가리키는 ref로 만든다(`git update-ref` — 차단 동사 없음). 분류는 읽기 `git tag -l`(표지 없는 갈래는 `git ls-tree` · `git show`/`git cat-file blob`도)로 본다.
 
 | 픽스처 | 구성 | 검증 |
 |---|---|---|
@@ -59,9 +59,12 @@ position과 인자의 매핑은 `docs/conventions.md`의 "advisory 계획 규칙
 | `marks/unmarked-out` | 판정 가능 · 표지 없음 + 태그 v0.2.0이 그 리뷰 보고서를 담은 트리를 가리킴(M108 · `rf-133`) | **milestone 필요**(표지 없이 이미 나갔다) |
 | `marks/unmarked-old` | 판정 가능 · 표지 없음 + 옛 태그 v0.1.0(빈 트리 — 보고서 없음) | **release 가능**(태그가 있기만 하면 나갔다고 보는 구현이면 붉다) |
 | `marks/unmarked-rewritten` | 판정 가능 · 표지 없음 + 태그 v0.2.0이 그 리뷰 보고서의 「불가」판을 담은 트리를 가리키고, 작업 트리에서는 「가능」으로 다시 쓰임(진행 중 사이클의 debug 릴리즈 뒤 재작업 · M108 리뷰 차단 1) | **release 가능**(경로 유무만 보는 구현이면 붉다) |
+| `marks/unmarked-errata` | 판정 가능 · 표지 없음 + 태그 v0.2.0이 그 리뷰 보고서를 담은 트리를 가리키고, 작업 트리에서는 말미에 `## 정오표`만 덧붙임(M114 · `rf-141`) | **milestone 필요**(본문이 그대로라 나갔다 — 파일 전체를 견주는 구현이면 붉다) |
+| `marks/unmarked-crlf` | 판정 가능 · 표지 없음 + 태그 v0.2.0이 LF 리뷰 보고서를 담은 트리를 가리키고, 작업 트리는 같은 본문을 CRLF로 둠(`core.autocrlf` 체크아웃 · M114 리뷰 권장) | **milestone 필요**(줄 끝은 견주지 않는다 — 바이트로 견주는 구현이면 붉다. sh 사본의 `tr -d` 되돌림은 Git Bash에서 붉지 않는다 — Git Bash gawk가 CR을 먼저 뗀다. CR을 떼지 않는 awk에서의 되돌림은 재지 않았다) |
+| `marks/unmarked-trailing-ws` | 판정 가능 · 표지 없음 + 태그 v0.2.0의 리뷰 보고서 마지막 본문 줄에 작업 트리에서 공백 둘과 빈 줄만 붙음(M114 리뷰 라운드 1 사소 5) | **milestone 필요**(본문 끝의 공백 · 빈 줄은 견주지 않는다 — sh 사본이 끝 개행만 지우던 판본이면 붉다) |
 
 고치기 전 참조 구현에서는 `marked-tag`가 release 가능으로, `marked-only`의 인자가 v0.2.0으로 붉었다(네 케이스 가운데 둘 — M103 impl 보고서).
-`unmarked-out`의 태그는 리뷰 보고서 하나를 인덱스에 올려 `git write-tree`로 만든 트리를 가리킨다(커밋 없이 · 차단 동사 없이). 분류는 읽기 `git ls-tree`로 마지막 릴리즈 태그의 트리를 보고 `git diff --quiet`로 그 뒤의 변경을 본다 — status의 debug 규칙이 쓰는 미릴리즈 기준에 「그 뒤 바뀌지 않았다」를 더한 기준이다. `unmarked-rewritten`은 리뷰 보고서에 「불가」판을 써 같은 방법으로 태그를 만든 뒤 작업 트리를 「가능」판으로 되돌린다.
+`unmarked-out`의 태그는 리뷰 보고서 하나를 인덱스에 올려 `git write-tree`로 만든 트리를 가리킨다(커밋 없이 · 차단 동사 없이). 분류는 읽기 `git ls-tree`로 마지막 릴리즈 태그의 트리를 보고, 그 태그 판의 본문(첫 `## 정오표` 제목 줄 앞까지 · 줄 끝 CR과 끝 공백 제외)을 작업 트리의 본문과 견준다(`review-released` — `docs/conventions.md`의 "debug 세션" 절 · M114 `rf-141`. 앞선 판본은 `git diff --quiet`로 파일 전체를 견줘 정오표 append를 「다시 쓰였다」로 읽었다). ps1 사본은 콘솔 코드 페이지 해석을 피하려고 `git cat-file blob`의 바이트 스트림을 읽는다. `unmarked-rewritten`은 리뷰 보고서에 「불가」판을 써 같은 방법으로 태그를 만든 뒤 작업 트리를 「가능」판으로 되돌린다.
 
 ### 다중 자리 마일스톤(M10+) 픽스처 (M14 사소4 — `sort -V`/자연 정렬)
 

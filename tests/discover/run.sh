@@ -596,6 +596,11 @@ S|S51|dup|CONV|release-preflights:|본 검사 - 프리플라이트 이름이 유
 S|S52|def|CONV|release-preflights:|본 검사 - 이름마다 정의 항목이 정확히 하나다
 S|S53|orphan|CONV|release-preflights:|본 검사 - 선언에 없는 정의 항목이 없다
 S|S54|order|CONV|release-preflights:|본 검사 - 정의 항목의 순서가 선언의 이름 순서와 같다
+S|S74|count|CONV|review-released-decl:|review-released-decl 선언 줄 정확히 1개
+S|S75|count|CONV|review-released-sites:|review-released-sites 선언 줄 정확히 1개
+S|S76|seps|CONV|review-released-decl: review-released-sites:|두 선언 줄 꼬리에 금지 구분자 0건
+S|S77|def|CONV|review-released-decl:|본 검사 - 리뷰 보고서 릴리즈 정의 이름에 정의 항목이 정확히 하나다
+S|S78|orphan|CONV|review-released-decl:|본 검사 - 선언에 없는 정의 항목이 없다
 T|T1|count|CONV|source-eol:|source-eol 선언 줄 정확히 1개
 U|U1|count|CONV|measure-order:|measure-order 선언 줄 정확히 1개
 V|V1|count|CONV|control-form:|control-form 선언 줄 정확히 1개
@@ -6699,6 +6704,31 @@ chk "S70: 변환 통제 - 끝 줄을 시작 줄 앞으로 옮긴 사본에서 �
 chk "S71: 본 검사 - 문서 커밋 절 제목이 정확히 하나이고 그 뒤에 창을 닫는 ## 제목이 있다" "$(dc_anchor_bad)" "0"
 chk "S72: 변환 통제 - 절 뒤 제목을 전부 내린 사본에서 앵커 판정이 하나 늘어난다" "$(( $(dc_anchor_bad "$(dcn_fixture anclast)") - $(dc_anchor_bad) ))" "1"
 chk "S73: 변환 통제 - 앵커를 담은 제목을 하나 더 붙인 사본에서 앵커 판정이 하나 늘어난다" "$(( $(dc_anchor_bad "$(dcn_fixture ancdup)") - $(dc_anchor_bad) ))" "1"
+# (S79~S81) 리뷰 보고서의 릴리즈 정의 `review-released`를 소비 자리가 이름으로 가리키는가(M114 · rf-141) — 소비 자리는
+# 규약의 `review-released-sites:`가 들고(손 목록 없음), 자리마다 파일이 있고 백틱 이름을 싣는지 센다. 판정 동작(git 읽기의 결과)은 묻지 않는다.
+RR_DECL='review-released-decl:'; RR_SITES='review-released-sites:'
+rr_site_bad() { # [기준 루트] → 선언된 소비 자리 가운데 파일이 없거나 백틱 이름이 없는 수
+    _rrb=${1:-$ROOT}; _rrn=0
+    for _rrf in $(dn_names "$RR_SITES" "$CONV"); do
+        if [ ! -f "$_rrb/$_rrf" ] || ! LC_ALL=C grep -qF "\`$(dn_names "$RR_DECL" "$CONV" | head -1)\`" "$_rrb/$_rrf"; then _rrn=$((_rrn + 1)); fi
+    done
+    echo "$_rrn"
+}
+rr_fixture() { # → 소비 자리 사본 트리 — 첫 자리에서만 백틱 이름을 다른 낱말로 바꾼다(실제 파일을 건드리지 않는다)
+    _rrx="$SBX/rr-fx"; rm -rf "$_rrx"; _rrk=$(dn_names "$RR_DECL" "$CONV" | head -1); _rr1=1
+    for _rrf in $(dn_names "$RR_SITES" "$CONV"); do
+        mkdir -p "$_rrx/$(dirname "$_rrf")"
+        if [ "$_rr1" = 1 ]; then
+            LC_ALL=C sed "s/\`$_rrk\`/\`zz-renamed\`/g" "$ROOT/$_rrf" > "$_rrx/$_rrf"; _rr1=0
+        else
+            cp "$ROOT/$_rrf" "$_rrx/$_rrf"
+        fi
+    done
+    echo "$_rrx"
+}
+chk "S79: positive-control - 소비 자리 선언에서 자리를 하나 이상 읽고 정의 이름을 읽는다" "$([ "$(dn_names "$RR_SITES" "$CONV" | wc -l)" -gt 0 ] && [ -n "$(dn_names "$RR_DECL" "$CONV" | head -1)" ] && echo ok || echo no)" "ok"
+chk "S80: 본 검사 - 선언된 소비 자리마다 파일이 있고 백틱 정의 이름을 싣는다" "$(rr_site_bad)" "0"
+chk "S81: 변환 통제 - 첫 소비 자리의 이름을 바꾼 사본 트리에서 판정이 하나 늘어난다" "$(( $(rr_site_bad "$(rr_fixture)") - $(rr_site_bad) ))" "1"
 fi
 
 # === Part T — 러너 소스 개행 계약 (M59 리뷰 차단 1 → M60) ===========================

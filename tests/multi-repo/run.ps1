@@ -307,6 +307,110 @@ try {
     # Last case: the raw unparseable-input fallback regex must see stash (M113 rework 1).
     Check "raw unparseable input blocks git stash (fallback regex)" $A $null 'git stash' 2 'raw'
 
+    # 13: multi-line, subshell and JSON escapes (M114, rf-155). The command text carries real newline /
+    # CR / tab / quote characters here; ConvertTo-Json escapes them, so the guard sees the same JSON
+    # escapes the sh runner writes by hand. Same cases, same order as run.sh scenario 13.
+    Check "A(impl) multi-line: git stash after a read line blocked" $sbx $A "git status`ngit stash" 2
+    Check "A(impl) multi-line: commit after an add line blocked" $sbx $A "git add -A`ngit commit -m x" 2
+    Check "A(impl) multi-line: first line not git + stash blocked" $sbx $A "echo hi`ngit stash" 2
+    Check "A(impl) push joined by CRLF blocked" $sbx $A "git status`r`ngit push" 2
+    Check "A(impl) git TAB commit blocked" $sbx $A "git`tcommit -m x" 2
+    Check "A(impl) paren subshell (git commit) blocked" $sbx $A '(git commit -m y)' 2
+    Check "A(impl) command substitution `$(git stash) blocked" $sbx $A 'echo $(git stash)' 2
+    Check "A(impl) backtick substitution git stash blocked" $sbx $A 'echo `git stash`' 2
+    Check "A(impl) group { git push; } blocked" $sbx $A '{ git push; }' 2
+    Check "A(impl) commit after an escaped quote blocked" $sbx $A 'git status && echo "x" && git commit -m y' 2
+    Check "A(impl) multi-line reads only allowed (negative control)" $sbx $A "git status`ngit log" 0
+    Check "A(impl) subshell read (git status) allowed (negative control)" $sbx $A '(git status)' 0
+    # (M114 review blocker 1, rework 1) substitution heads are segment separators -- the git after an assignment prefix,
+    # inside an option value, inside double quotes and in a process substitution. The \u000a case is a raw JSON text (the
+    # 'raw' fixture shape writes $cmd as the whole input) because ConvertTo-Json would write a plain \n (review minor 3).
+    Check "A(impl) assignment-prefixed substitution x=`$(git stash) blocked" $sbx $A 'x=$(git stash)' 2
+    Check "A(impl) substitution in an option value --format=`$(git stash) blocked" $sbx $A 'git log --format=$(git stash)' 2
+    Check "A(impl) substitution inside double quotes blocked" $sbx $A 'echo "$(git stash)"' 2
+    Check "A(impl) process substitution <(git stash) blocked" $sbx $A 'cat <(git stash)' 2
+    Check "A(impl) unicode-escaped newline then stash blocked" $sbx $null ('{"cwd":' + (ConvertTo-Json $A -Compress) + ',"tool_input":{"command":"git status\u000agit stash"}}') 2 'raw'
+    Check "A(impl) assignment-prefixed read x=`$(git status) allowed (negative control)" $sbx $A 'x=$(git status)' 0
+    # (M114 review round 1 blocker 1, rework 2) substitutions are lifted out of the outer command into a placeholder --
+    # a substitution in an option value before the subcommand keeps the outer git's subcommand (v2.75.0 blocked these),
+    # and the git inside a substitution with trailing text is seen. Line continuation and \git close too. Same order as run.sh.
+    Check "A(impl) push after an option-value substitution git -C `$(pwd) push blocked" $sbx $A 'git -C $(pwd) push' 2
+    Check "A(impl) stash after an option-value backtick substitution blocked" $sbx $A 'git -C `pwd` stash' 2
+    Check "A(impl) commit after a -c value substitution blocked" $sbx $A 'git -c user.name=$(whoami) commit -m x' 2
+    Check "A(impl) commit after a substitution with spaces blocked" $sbx $A 'git -C $(git rev-parse --show-toplevel) commit -m x' 2
+    Check "A(impl) substitution with trailing text x=`$(git stash)y blocked" $sbx $A 'x=$(git stash)y' 2
+    Check "A(impl) line continuation git backslash-newline stash blocked" $sbx $A "git \`nstash" 2
+    Check "A(impl) alias-skipping \git push blocked" $sbx $A '\git push' 2
+    Check "A(impl) read after an option-value substitution git -C `$(pwd) status allowed (negative control)" $sbx $A 'git -C $(pwd) status' 0
+    # (M114 review round 2 blocker 1, rework 3) a token made only of border characters ({}) stays as a placeholder after stripping,
+    # so -C keeps its value and tag keeps its name (v2.75.0 blocked these). Non-ASCII in the tag name does not split the token. Same order as run.sh.
+    Check "A(impl) border-only option value git -C {} push blocked" $sbx $A 'git -C {} push' 2
+    Check "A(impl) xargs placeholder git -C {} push blocked" $sbx $A 'ls | xargs -I{} git -C {} push' 2
+    Check "A(impl) border-only tag name git tag {} blocked" $sbx $A 'git tag {}' 2
+    Check "A(impl) non-ASCII tag name blocked" $sbx $A "git tag x$([char]0xE9)-l" 2
+    Check "A(impl) read with a border token git log --format={} allowed (negative control)" $sbx $A 'git log --format={} -1' 0
+    # (M114 review round 3 blockers 1-3, rework 4) a lone CR is not a separator (bash does not end a command at CR); the raw lines and the
+    # unsplit raw command are judged too, so an unclosed substitution head in quotes cannot hide a write v2.75.0 blocked. Same order as run.sh.
+    Check "A(impl) push after a lone CR in a -c value blocked" $sbx $A "git -c a.b=1`r push" 2
+    Check "A(impl) commit after an unclosed substitution head in quotes blocked" $sbx $A "git -c a.b='`$(' commit -m x" 2
+    Check "A(impl) outer push after a substitution with a variable and && blocked" $sbx $A 'git -C $(cd $d && pwd) push' 2
+    Check "A(impl) read after a lone CR in a -c value allowed (negative control)" $sbx $A "git -c a.b=1`r status" 0
+    # (M114 review round 4 blocker 1, recommended 2, minor 4, rework 5) token separators are only space, tab and newline (bash's word
+    # separators): CR, FF, BS, VT and NBSP inside a word are token characters. With a CR the command is read again with every CR deleted
+    # (Git Bash deletes CR inside words). A line is continued only after an odd number of trailing backslashes, with no space. Same order as run.sh.
+    Check "A(impl) commit after a CR inside a -c value blocked" $sbx $A "git -c a=b`rc commit -m x" 2
+    Check "A(impl) commit after a u000d inside a -c value blocked" $sbx $A "git -c a.b=c`rd commit -m x" 2
+    Check "A(impl) commit after a FF inside a -c value blocked" $sbx $A "git -c a=b`fc commit -m x" 2
+    Check "A(impl) commit after a BS inside a -c value blocked" $sbx $A "git -c a=b`bc commit -m x" 2
+    Check "A(impl) commit after a VT inside a -c value blocked" $sbx $A "git -c a=b`vc commit -m x" 2
+    Check "A(impl) commit after a NBSP inside a -c value blocked" $sbx $A "git -c a=b$([char]0xA0)c commit -m x" 2
+    Check "A(impl) CR-deleted read git pu CR sh blocked" $sbx $A "git pu`rsh" 2
+    Check "A(impl) commit after an even backslash line end blocked" $sbx $A "git status \\`ngit commit -m x" 2
+    Check "A(impl) line continuation inside a word git com-mit blocked" $sbx $A "git com\`nmit -m x" 2
+    Check "A(impl) push after a -c value that is a lone CR blocked" $sbx $A "git -c `r push" 2
+    Check "A(impl) read after a CR inside a -c value allowed (negative control)" $sbx $A "git -c a=b`rc status" 0
+    # (M114 review round 5 blocker 1, recommended 2, rework 6) reads are added, never replaced: the unjoined raw lines are judged too, so a
+    # git write after a line ending in a backslash that is not a continuation (bash comment, PowerShell command) is seen, and the command
+    # is read once more by PowerShell word rules (Unicode spaces, VT, FF split; CR ends a statement; backtick continuation). Same order as run.sh.
+    Check "A(impl) push after a comment line ending in a backslash blocked" $sbx $A "# note\`ngit push" 2
+    Check "A(impl) push after a PowerShell path ending in a backslash blocked" $sbx $A "Set-Location C:\work\`ngit push" 2
+    Check "A(impl) PowerShell push split by NBSP blocked" $sbx $A "git$([char]0xA0)push" 2
+    Check "A(impl) PowerShell push split by VT blocked" $sbx $A "git`vpush" 2
+    Check "A(impl) PowerShell push split by FF blocked" $sbx $A "git`fpush" 2
+    Check "A(impl) PowerShell push split by U+2028 blocked" $sbx $A "git$([char]0x2028)push" 2
+    Check "A(impl) PowerShell push after a CR statement end blocked" $sbx $A "git status`rgit push" 2
+    Check "A(impl) PowerShell backtick continuation push blocked" $sbx $A ('git `' + "`n" + 'push') 2
+    Check "A(impl) PowerShell read split by NBSP allowed (negative control)" $sbx $A "git status$([char]0xA0)log" 0
+    # (M114 review round 6 blocker 1, recommended 2, rework 7) every git token of a segment is judged: a non-command token that becomes
+    # git-shaped once its wrapping is stripped (quoted assignment value, case pattern, path) no longer hides the real write after it.
+    # PowerShell group heads @( and cast [type]( are stripped too. Same order as run.sh.
+    Check "A(impl) push after a quoted GIT_DIR prefix blocked" $sbx $A 'GIT_DIR="/srv/git" git push' 2
+    Check "A(impl) commit after env with a quoted GIT_DIR blocked" $sbx $A 'env GIT_DIR="/srv/git" git commit -m x' 2
+    Check "A(impl) push after a case pattern (git) blocked" $sbx $A 'case "git" in (git) git push;; esac' 2
+    Check "A(impl) push after a backslash path X=C:\git blocked" $sbx $A 'X=C:\git git push' 2
+    Check "A(impl) PowerShell push after a Test-Path path blocked" $sbx $A 'if (Test-Path "C:\src\git") { git push }' 2
+    Check "A(impl) PowerShell push inside @() blocked" $sbx $A '@(git push)' 2
+    Check "A(impl) PowerShell push inside [void]() blocked" $sbx $A '[void](git push)' 2
+    Check "A(impl) git stash with list on the next line blocked" $sbx $A "git stash`nlist" 2
+    # Review round 7 blocker 1: a tag argument that looks like an option only after stripping its border is positional.
+    Check "A(impl) brace-expanded tag delete git tag {-d,v1} blocked" $sbx $A 'git tag {-d,v1}' 2
+    Check "A(impl) brace-expanded forced tag create blocked" $sbx $A 'git tag {--force,v1}' 2
+    Check "A(impl) stash subcommand with a border head blocked (same as v2.75.0)" $sbx $A 'git stash {list}' 2
+    Check "A(impl) tag create on the line after a tag read blocked" $sbx $A "git tag -l`ngit tag v2" 2
+    Check "A(impl) tag reads on two lines allowed (negative control)" $sbx $A "git tag -l`ngit tag --contains HEAD" 0
+    # Review round 8 blocker 1: a tag argument that looks like a redirect only after stripping its border is positional.
+    # The push after a git option value checks that the outer git still reads its subcommand (blocker 2 regression anchor).
+    Check "A(impl) tag delete after a redirect inside a border blocked" $sbx $A 'git tag {>x} -d v1' 2
+    Check "A(impl) tag with only a redirect inside a border blocked" $sbx $A 'git tag {2>&1}' 2
+    Check "A(impl) push with git as an option value blocked" $sbx $A 'git -C git push' 2
+    Check "A(impl) tag list with a redirect inside a border allowed (negative control)" $sbx $A 'git tag -l {>x}' 0
+    # Rework 10: the two fast paths the ps1 judge puts before its regexes (the .exe form in the git token precheck, a digit redirect as a tag argument head).
+    Check "A(impl) git.exe push blocked" $sbx $A 'git.exe push' 2
+    Check "A(impl) tag list with stderr redirected allowed (negative control)" $sbx $A 'git tag 2>/dev/null' 0
+    Check "A(impl) tag create with -l CR at a segment end blocked" $sbx $A "git tag v1 -l`r;echo" 2
+    Check "A(impl) read after a quoted GIT_DIR prefix allowed (negative control)" $sbx $A 'GIT_DIR="/srv/git" git status' 0
+    Check "A(impl) PowerShell read inside @() allowed (negative control)" $sbx $A '@(git status)' 0
+
     # 11: phase=debug guard regression (M29 decision 2) -- debug is phase!=release, so the
     # EXISTING rules apply with the guard left unmodified: writes block, reads pass.
     # As in scenario 10, reads-allow AND writes-block are asserted together in the same phase

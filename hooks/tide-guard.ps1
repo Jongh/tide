@@ -92,43 +92,130 @@ if ([string]::Equals($phase, "release", [System.StringComparison]::OrdinalIgnore
 # 위치에서만 본다(옵션 값·경로·복합 서브커맨드 이름의 부분일치 무시). tag는 읽기 옵션만/인자
 # 없음이면 목록(읽기), 쓰기 옵션이나 목록 옵션 없는 위치 인자면 생성/삭제(쓰기). sh 사본과 동일
 # 판정. stash는 list·show·create만 읽기이고 나머지 꼴은 쓰기다(M113).
+# 세그먼트는 `&` `|` `;`, 줄바꿈으로 가르고(CR은 토큰 글자다 — 아래 세그먼트 반복 주석 · M114 리뷰 라운드 4 차단 1), 치환은 바깥 명령에서 자리표시로 걷어 그 안을 따로 보며, 토큰의 서브셸 · 묶음
+# 테두리는 벗긴 뒤 본다(M114). 한 세그먼트의 git 토큰은 모두 차례로 판정한다(M114 리뷰 라운드 6 차단 1). 걷어 낸 조각에 더해 걷지 않은 원문의 줄과 줄로 가르지 않은 원문도 판정한다(리뷰 라운드 3 차단 2).
+# 원래 명령에 더해 줄을 이은 명령 · PowerShell 낱말 규칙으로 바꾼 명령 · CR을 지운 명령도 같게 읽는다(M114 재작업 5 · 6 — sh 사본과 같다).
 # 단일 원본 = docs/conventions.md "tide-guard hook" 절, 집행 = tests/multi-repo.
+# 서브셸 · 묶음의 테두리 문자를 토큰에서 벗긴다(M114) — sh 사본 judge_awk의 strip과 같은 규칙: 꼬리의 `)` `}` 백틱 `"`, 머리의 `(` `{`와
+# PowerShell 묶음 머리 `@(` · 캐스트 `[형](`(M114 리뷰 라운드 6 권장 2 — `@(git push)` · `[void](git push)`).
+# 토큰 배열을 받아 벗긴 배열을 돌려준다(M114 재작업 10 — 세그먼트마다 한 번 · 아래 Test-GitWriteSegment). 꼬리 식의 뒤보기는 같은 테두리 글자가 길게
+# 이어진 뒤 다른 글자가 오는 토큰에서 시작 자리마다 꼬리를 다시 읽지 않게 한다 — 뒤보기 없는 `[)}`"]+$`는 `)`×64000 + `x` 토큰 하나에 PS 5.1 152초였다.
+function Strip-Wrap($toks) {
+    return @($toks -replace '(?<![)}`"])[)}`"]+$', '' -replace '^(?:[({]|@\(|\[.*?\]\()+', '')
+}
+
+# 줄을 다듬는다(M114 재작업 5 — sh 사본 awk의 prep과 같은 규칙). CR은 줄 끝에 있어도 토큰 글자로 둔다 — Linux bash는
+# CR에서 단어를 가르지 않는다(M114 리뷰 라운드 4 차단 1). 줄 끝 역슬래시가 홀수 개면 마지막 하나와 줄바꿈을 지워 다음 줄과 공백 없이 잇는다 — bash가
+# 주석 밖에서 그렇게 잇고, 짝수 개는 이스케이프된 역슬래시라 잇지 않는다(리뷰 라운드 4 사소 4). 이은 명령은 덧읽기다 — 주석 안 · PowerShell
+# 명령의 줄 끝 `\`는 줄 잇기가 아니므로 잇지 않은 원래 명령도 늘 읽는다(M114 리뷰 라운드 5 차단 1).
+function Join-Lines([string]$s) {
+    return ($s -replace '(?<!\\)((?:\\\\)*)\\\n', '$1')
+}
+
+# 치환을 걷어 낸다(M114 재작업 2 — sh 사본의 분리 앞 awk와 같은 규칙). 줄은 Join-Lines가 먼저 다듬고, 치환(`$(…)` · `<(…)` ·
+# `>(…)` · 백틱 쌍)마다 바깥 명령에는 자리표시 `_S_`를 남기며 치환 안의 명령은 따로 한 조각으로 낸다. 괄호 짝은 치환 안에서만 세고
+# 따옴표는 보지 않는다 — 그래서 끝에 원문과 줄로 가르지 않은 원문을 함께 낸다(리뷰 라운드 3 차단 2). 치환 머리를 구분자로 쓰던 판본은 `git -C $(pwd) push`의 바깥 명령을 머리에서 잘랐다(M114 리뷰 라운드 1 차단 1).
+function Split-Subst([string]$s) {
+    $out = New-Object 'System.Collections.Generic.List[string]'
+    $buf = New-Object 'System.Collections.Generic.List[System.Text.StringBuilder]'
+    $bt = New-Object 'System.Collections.Generic.List[bool]'
+    $par = New-Object 'System.Collections.Generic.List[int]'
+    $buf.Add((New-Object System.Text.StringBuilder)); $bt.Add($false); $par.Add(0)
+    $n = $s.Length
+    for ($i = 0; $i -lt $n; $i++) {
+        $c = $s[$i]; $d = $buf.Count - 1
+        if (($c -eq [char]'$' -or $c -eq [char]'<' -or $c -eq [char]'>') -and ($i + 1) -lt $n -and $s[$i + 1] -eq [char]'(') {
+            [void]$buf[$d].Append('_S_'); $buf.Add((New-Object System.Text.StringBuilder)); $bt.Add($false); $par.Add(0); $i++; continue
+        }
+        if ($c -eq [char]'`') {
+            if ($d -gt 0 -and $bt[$d]) { $out.Add($buf[$d].ToString()); $buf.RemoveAt($d); $bt.RemoveAt($d); $par.RemoveAt($d); continue }
+            [void]$buf[$d].Append('_S_'); $buf.Add((New-Object System.Text.StringBuilder)); $bt.Add($true); $par.Add(0); continue
+        }
+        if ($d -gt 0 -and -not $bt[$d]) {
+            if ($c -eq [char]'(') { $par[$d] = $par[$d] + 1 }
+            elseif ($c -eq [char]')') {
+                if ($par[$d] -gt 0) { $par[$d] = $par[$d] - 1 }
+                else { $out.Add($buf[$d].ToString()); $buf.RemoveAt($d); $bt.RemoveAt($d); $par.RemoveAt($d); continue }
+            }
+        }
+        [void]$buf[$d].Append($c)
+    }
+    for ($d = $buf.Count - 1; $d -ge 0; $d--) { $out.Add($buf[$d].ToString()) }
+    $out.Add($s); $out.Add(($s -replace '\n', ' '))
+    return ,$out.ToArray()
+}
+
 function Test-GitWriteSegment {
     param([string]$seg)
-    $toks = @($seg -split '\s+' | Where-Object { $_ -ne '' })
-    $i = 0; $found = $false
-    while ($i -lt $toks.Count) {
-        if ($toks[$i] -match '(^|[\\/])git(\.exe)?$') { $found = $true; $i++; break }
-        $i++
+    # 토큰의 테두리는 판정이 그 토큰을 읽을 때 벗긴다(M114 재작업 4 — sh 사본과 같다). 옵션 값은 벗기지 않고 원문 토큰 하나로 건너뛰므로
+    # 테두리 문자만으로 된 값(`git -C {} push`의 `{}`)이 사라져 뒤 인자가 당겨지는 일이 없다(M114 리뷰 라운드 2 차단 1). 읽지 않는 토큰을
+    # 벗기지 않으므로 큰 세그먼트도 싸다(리뷰 라운드 3).
+    # 토큰 구분자는 공백 · 탭 · 줄바꿈뿐이다 — bash가 단어를 가르는 글자다. .NET의 `\s`는 CR · FF · VT · NBSP 따위도 갈라 sh 사본과 갈렸다(M114 리뷰 라운드 4 권장 2).
+    $toks = @($seg -split '[ \t\n]+' | Where-Object { $_.Length -gt 0 })
+    # 테두리는 세그먼트마다 배열 한 번으로 벗긴다(M114 재작업 10) — 토큰마다 Strip-Wrap을 부르던 판본은 PS 5.1에서 함수 호출 비용이 토큰 수만큼 들어
+    # `git tag -l` + `x `×64000(125KB)이 27초였다(v2.75.0 1.6초).
+    $script:st = @(Strip-Wrap $toks)
+    # 세그먼트의 git 토큰을 **모두** 차례로 판정한다(M114 리뷰 라운드 6 차단 1 — sh 사본과 같다). 첫 git만 판정하던 판본은 git 앞의
+    # 명령 아닌 토큰(`GIT_DIR="/srv/git"` · `(git)` · `"C:\src\git")`)이 테두리를 벗기면 git 꼴이 되어 뒤의 진짜 `git push`를 보지 않았다.
+    $script:tagW = $null
+    for ($k = 0; $k -lt $toks.Count; $k++) {
+        $t = $script:st[$k]
+        if (($t.EndsWith('git', [StringComparison]::OrdinalIgnoreCase) -or $t.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase)) -and $t -match '(^|[\\/])git(\.exe)?$') {
+            if (Test-GitWriteAt $toks ($k + 1)) { return $true }
+            # 다음 git은 이 git의 서브커맨드 자리부터 찾는다 — 옵션 값으로 건너뛴 토큰은 다시 git 후보로 보지 않는다(M114 리뷰 라운드 8 차단 2 — sh 사본과 같다).
+            $k = $script:gitSub - 1
+        }
     }
-    if (-not $found) { return $false }
-    $sub = $null
+    return $false
+}
+
+# git 토큰 다음 자리($i)부터의 토큰을 읽어 그 git 호출이 쓰기인지 판정한다. $toks는 형을 달지 않는다 — `[string[]]`로 받으면 부를 때마다
+# 배열을 복사해, 줄마다 git이 든 약 100KB 명령에서 git 수 × 토큰 수만큼 들었다(M114 재작업 7 실측 — pwsh 6초 · PS 5.1 8.7초).
+function Test-GitWriteAt($toks, [int]$i) {
+    $sub = $null; $script:gitSub = $toks.Count
     while ($i -lt $toks.Count) {
-        $t = $toks[$i]
+        $t = $script:st[$i]
         if ($t -match '^(-C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--exec-path)$') { $i += 2; continue }
         elseif ($t -like '-*') { $i++; continue }
-        else { $sub = $t; $i++; break }
+        else { $sub = $t; $script:gitSub = $i; $i++; break }
     }
     if (-not $sub) { return $false }
     if ($sub -eq 'commit' -or $sub -eq 'push') { return $true }
     if ($sub -eq 'stash') {
         # stash는 하위 서브커맨드로 가른다(M113 · #74) — list·show·create는 읽기, 인자 없음 · 옵션 시작 · 그 밖은 쓰기.
         if ($i -ge $toks.Count) { return $true }
-        if ($toks[$i] -ceq 'list' -or $toks[$i] -ceq 'show' -or $toks[$i] -ceq 'create') { return $false }
+        $t = $script:st[$i]
+        # 테두리 머리가 붙은 원문은 읽기로 보지 않는다(M114 재작업 8 — sh 사본과 같다).
+        if ($toks[$i] -match '^[({@\[]') { return $true }
+        if ($t -ceq 'list' -or $t -ceq 'show' -or $t -ceq 'create') { return $false }
         return $true
     }
     if ($sub -ne 'tag') { return $false }
-    $wopt = $false; $rlist = $false; $pos = $false
-    while ($i -lt $toks.Count) {
-        $t = $toks[$i]; $i++
-        if ($t -match '^([0-9]*[<>]|&>)') { break }
-        if ($t -match '^(-a|--annotate|-s|--sign|-u|--local-user|-m|--message|-F|--file|-e|--edit|-f|--force|-d|--delete|--create-reflog)$' -or $t -match '^-(m|F|u).+') { $wopt = $true }
-        elseif ($t -match '^(-l|--list|--contains|--no-contains|--points-at|--merged|--no-merged|--column|--no-column|-i|--ignore-case|-v|--verify|--omit-empty)$' -or $t -match '^-n[0-9]*$' -or $t -match '^--sort(=.*)?$' -or $t -match '^--format(=.*)?$') { $rlist = $true }
-        elseif ($t -like '-*') { }
-        else { $pos = $true }
+    # tag의 판정은 그 tag 뒤부터 리다이렉트(또는 세그먼트 끝)까지의 인자 전부로 한다 — 그 범위의 갈래 셋(쓰기 옵션 · 목록 옵션 · 위치 인자)은
+    # 세그먼트마다 한 번, 오른쪽에서 왼쪽으로 쌓아 자리마다 둔다(M114 리뷰 라운드 7 차단 2 — sh 사본과 같다). tag마다 끝까지 다시 읽던 판본은
+    # 줄마다 `git tag -l`이 든 heredoc에서 tag 수 × 토큰 수가 들어 500줄에 PS 5.1 31초였다. 판정은 끝까지 읽던 판본과 같다.
+    # 테두리를 벗겨야 옵션 꼴이 되는 토큰은 위치 인자다(M114 리뷰 라운드 7 차단 1 — `git tag {-d,v1}`은 bash가 `git tag -d v1`로 펼친다).
+    if ($null -eq $script:tagW) {
+        $n = $toks.Count
+        $script:tagW = New-Object bool[] $n; $script:tagL = New-Object bool[] $n; $script:tagP = New-Object bool[] $n
+        $a = $false; $l = $false; $p = $false
+        for ($j = $n - 1; $j -ge 0; $j--) {
+            $raw = $toks[$j]; $t = $script:st[$j]
+            # 머리 글자가 `-` · 리다이렉트(`<` `>` `&` 숫자)가 아닌 토큰은 아래 갈래에서 늘 위치 인자다 — 정규식을 건너뛴다(M114 재작업 10).
+            if ($t.Length -eq 0 -or '-<>&0123456789'.IndexOf($t[0]) -lt 0) { $p = $true; $script:tagW[$j] = $a; $script:tagL[$j] = $l; $script:tagP[$j] = $p; continue }
+            # 테두리를 벗겨야 옵션 · 리다이렉트 꼴이 되는 토큰은 위치 인자다(M114 리뷰 라운드 7 차단 1 · 라운드 8 차단 1 — `{>x}`는 bash에서 낱말 `{`와 리다이렉트다).
+            if (($t -like '-*' -and $raw -notlike '-*') -or ($t -match '^([0-9]*[<>]|&>)' -and $raw -notmatch '^([0-9]*[<>]|&>)')) { $p = $true }
+            elseif ($t -match '^([0-9]*[<>]|&>)') { $a = $false; $l = $false; $p = $false }
+            elseif ($t -match '^(-a|--annotate|-s|--sign|-u|--local-user|-m|--message|-F|--file|-e|--edit|-f|--force|-d|--delete|--create-reflog)$' -or $t -match '^-(m|F|u).+') { $a = $true }
+            elseif ($t -match '^(-l|--list|--contains|--no-contains|--points-at|--merged|--no-merged|--column|--no-column|-i|--ignore-case|-v|--verify|--omit-empty)$' -or $t -match '^-n[0-9]*$' -or $t -match '^--sort(=.*)?$' -or $t -match '^--format(=.*)?$') { $l = $true }
+            elseif ($t -like '-*') { }
+            else { $p = $true }
+            $script:tagW[$j] = $a; $script:tagL[$j] = $l; $script:tagP[$j] = $p
+        }
     }
-    if ($wopt) { return $true }
-    if ($pos -and -not $rlist) { return $true }
+    if ($i -ge $toks.Count) { return $false }
+    if ($script:tagW[$i]) { return $true }
+    if ($script:tagP[$i] -and -not $script:tagL[$i]) { return $true }
     return $false
 }
 
@@ -136,8 +223,29 @@ $blockMsg = "tide-guard: '$phase' 단계에서는 git 쓰기(commit·태그 생�
 
 $blocked = $false
 if ($cmd) {
-    foreach ($seg in ($cmd -split '[&|;]')) {
-        if (Test-GitWriteSegment $seg) { $blocked = $true; break }
+    # 치환을 걷어 낸 조각마다 `&` `|` `;`와 줄바꿈으로 세그먼트를 가른다(M114 — sh 사본과 같다). CR은 가르지 않는다(토큰 글자다). Git Bash의 bash는 단어 안의
+    # CR을 지우고 실행하므로 CR이 있으면 CR을 모두 지운 명령을 한 번 더 읽는다 — 하나라도 쓰기면 막는다(M114 재작업 5 · sh 사본과 같다).
+    # PowerShell은 CR에서 문장을 끝내고 유니코드 공백 · VT · FF에서 낱말을 가르며 줄 끝 백틱으로 잇는다 — 그 규칙으로 바꾼 명령도 읽는다
+    # (M114 리뷰 라운드 5 권장 2 · 토큰은 bash 구분자로만 가르므로 v2.75.0의 `\s` 가르기가 막던 꼴을 이 덧읽기가 막는다).
+    $reads = Split-Subst $cmd
+    $j = Join-Lines $cmd; if ($j -cne $cmd) { $reads += Split-Subst $j }
+    $ps = $cmd -replace '\r', "`n" -replace '`\n', '' -replace '[\f\v\x85\p{Z}]', ' '
+    if ($ps -cne $cmd) { $reads += Split-Subst $ps }
+    if ($cmd.IndexOf([char]13) -ge 0) {
+        $d = $cmd -replace '\r', ''; $reads += Split-Subst $d
+        $j = Join-Lines $d; if ($j -cne $d) { $reads += Split-Subst $j }
+    }
+    # 같은 세그먼트는 한 번만 판정한다(M114 재작업 10) — 치환이 없으면 걷어 낸 조각 · 원문 · 줄로 가르지 않은 원문이 같은 세그먼트를 세 번 낸다.
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($piece in $reads) {
+        foreach ($seg in ($piece -split '[&|;\n]')) {
+            if (-not $seen.Add($seg)) { continue }
+            # `git` 낱말이 없는 세그먼트는 쓰기일 수 없다 — 판정 함수를 부르지 않는다(큰 heredoc 명령의 줄마다 드는 비용 · M114 리뷰
+            # 라운드 2 사소 4). `-like`는 대소문자를 무시하므로 판정 함수의 git 토큰 꼴보다 넓다(sh 사본은 같은 자리에서 대소문자를 가린다).
+            if ($seg -notlike '*git*') { continue }
+            if (Test-GitWriteSegment $seg) { $blocked = $true; break }
+        }
+        if ($blocked) { break }
     }
 } else {
     # 보수적 폴백 — **원본**($rawInput)을 훑는다. 정규화 사본을 쓰면 첫 '{' 앞의 git 쓰기가

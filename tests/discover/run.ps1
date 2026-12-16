@@ -1784,6 +1784,11 @@ S|S51|dup|CONV|release-preflights:|main check -- preflight names are unique
 S|S52|def|CONV|release-preflights:|main check -- every name has exactly one definition item
 S|S53|orphan|CONV|release-preflights:|main check -- no definition item outside the declaration
 S|S54|order|CONV|release-preflights:|main check -- definition order equals declaration name order
+S|S74|count|CONV|review-released-decl:|review-released-decl declaration line is exactly 1
+S|S75|count|CONV|review-released-sites:|review-released-sites declaration line is exactly 1
+S|S76|seps|CONV|review-released-decl: review-released-sites:|no forbidden separator in the two declaration tails
+S|S77|def|CONV|review-released-decl:|main check -- the review-report release name has exactly one definition item
+S|S78|orphan|CONV|review-released-decl:|main check -- no definition item outside the declaration
 T|T1|count|CONV|source-eol:|source-eol declaration line is exactly 1
 U|U1|count|CONV|measure-order:|measure-order declaration line is exactly 1
 V|V1|count|CONV|control-form:|control-form declaration line is exactly 1
@@ -8554,6 +8559,42 @@ try {
     Chk "S71: main check -- exactly one document-commit section heading and a following ## heading closes the window" (DcAnchorBad) '0'
     Chk "S72: transform control -- a copy with every heading after the section demoted grows the anchor verdict by one" ([string]([int](DcAnchorBad (DcnFixture 'anclast')) - [int](DcAnchorBad))) '1'
     Chk "S73: transform control -- a copy with a second anchored heading grows the anchor verdict by one" ([string]([int](DcAnchorBad (DcnFixture 'ancdup')) - [int](DcAnchorBad))) '1'
+    # (S79-S81) do the consumer sites name the review-report release definition `review-released` (M114, rf-141)? The sites come
+    # from the convention's `review-released-sites:` (no hand list); each must exist and carry the backticked name. The verdict's
+    # behaviour (the git reads' result) is not asked.
+    $RR_DECL = 'review-released-decl:'; $RR_SITES = 'review-released-sites:'
+    function RrName { return [string](@(DnNames $RR_DECL $CONV) | Select-Object -First 1) }
+    function RrSiteBad([string]$base = '') {
+        if ($base -eq '') { $base = $ROOT }
+        $tok = [string][char]0x60 + (RrName) + [string][char]0x60
+        $n = 0
+        foreach ($f in @(DnNames $RR_SITES $CONV)) {
+            $p = Join-Path $base $f
+            if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { $n++; continue }
+            if (-not ([System.IO.File]::ReadAllText($p)).Contains($tok)) { $n++ }
+        }
+        return [string]$n
+    }
+    function RrFixture {
+        $x = Join-Path $sbx 'rr-fx'
+        if (Test-Path -LiteralPath $x) { Remove-Item -LiteralPath $x -Recurse -Force }
+        $bt = [string][char]0x60
+        $first = $true
+        foreach ($f in @(DnNames $RR_SITES $CONV)) {
+            $dst = Join-Path $x $f
+            [void](New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst))
+            $src = Join-Path $ROOT $f
+            if ($first) {
+                $t = [System.IO.File]::ReadAllText($src).Replace($bt + (RrName) + $bt, $bt + 'zz-renamed' + $bt)
+                [System.IO.File]::WriteAllText($dst, $t, (New-Object System.Text.UTF8Encoding($false)))
+                $first = $false
+            } else { Copy-Item -LiteralPath $src -Destination $dst }
+        }
+        return $x
+    }
+    Chk "S79: positive-control -- the sites declaration yields at least one site and the definition name is read" $(if (@(DnNames $RR_SITES $CONV).Count -gt 0 -and (RrName) -ne '') { 'ok' } else { 'no' }) 'ok'
+    Chk "S80: main check -- every declared consumer site exists and carries the backticked definition name" (RrSiteBad) '0'
+    Chk "S81: transform control -- a copied site tree with the first site's name renamed grows the verdict by one" ([string]([int](RrSiteBad (RrFixture)) - [int](RrSiteBad))) '1'
     }
 
     # === Part T -- runner source EOL contract (M59 review blocker 1 -> M60) ====
