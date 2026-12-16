@@ -200,6 +200,124 @@ chk "A(impl) git stash clear 차단"                       "$SBX" "$A" "git stas
 chk "A(impl) git stash branch b 차단"                    "$SBX" "$A" "git stash branch b"           2
 chk "원시 입력(파싱 불가) git stash 차단 (폴백 정규식)"  "$A" "" "git stash"                         2 raw
 
+# 시나리오 13: 여러 줄 · 서브셸 · JSON 이스케이프 (M114 · rf-155) — 명령 문자열은 JSON 이스케이프 그대로
+# 픽스처에 들어간다(`\n` · `\r` · `\t` · `\"`는 두 글자). chk2는 같은 입력을 기본 추출 경로와
+# TIDE_GUARD_EXTRACT=sed(jq 없는 폴백)로 두 번 먹여 둘 다 기대와 같을 때만 통과한다 — jq가 있는 셸
+# (CI ubuntu · macOS)에서는 두 경로를, 없는 셸(Git Bash)에서는 폴백을 두 번 잰다. 케이스 수는 하나다.
+chk2() {
+    _desc="$1"; _cpd="$2"; _cwd="$3"; _cmd="$4"; _want="$5"
+    printf '{"cwd":"%s","tool_input":{"command":"%s"}}' "$_cwd" "$_cmd" > "$SBX/in.json"
+    CLAUDE_PROJECT_DIR="$_cpd" sh "$GUARD" < "$SBX/in.json" >/dev/null 2>&1
+    _g1=$?
+    CLAUDE_PROJECT_DIR="$_cpd" TIDE_GUARD_EXTRACT=sed sh "$GUARD" < "$SBX/in.json" >/dev/null 2>&1
+    _g2=$?
+    if [ "$_g1" = "$_want" ] && [ "$_g2" = "$_want" ]; then
+        pass=$((pass + 1)); printf 'PASS  %-58s (exit %s/%s)\n' "$_desc" "$_g1" "$_g2"
+    else
+        fail=$((fail + 1)); printf 'FAIL  %-58s (got %s/%s, want %s)\n' "$_desc" "$_g1" "$_g2" "$_want"
+    fi
+}
+chk2 "A(impl) 여러 줄: 읽기 줄 뒤 git stash 차단"      "$SBX" "$A" 'git status\ngit stash'                  2
+chk2 "A(impl) 여러 줄: add 줄 뒤 commit 차단"          "$SBX" "$A" 'git add -A\ngit commit -m x'            2
+chk2 "A(impl) 여러 줄: 첫 줄이 git 아님 + stash 차단"  "$SBX" "$A" 'echo hi\ngit stash'                     2
+chk2 "A(impl) CRLF로 이은 push 차단"                   "$SBX" "$A" 'git status\r\ngit push'                 2
+chk2 "A(impl) git 탭 commit 차단"                      "$SBX" "$A" 'git\tcommit -m x'                       2
+chk2 "A(impl) 괄호 서브셸 (git commit) 차단"           "$SBX" "$A" '(git commit -m y)'                      2
+chk2 "A(impl) 명령 치환 \$(git stash) 차단"            "$SBX" "$A" 'echo $(git stash)'                      2
+chk2 "A(impl) 백틱 치환 git stash 차단"                "$SBX" "$A" 'echo `git stash`'                       2
+chk2 "A(impl) 묶음 { git push; } 차단"                 "$SBX" "$A" '{ git push; }'                          2
+chk2 "A(impl) 이스케이프 따옴표 뒤 commit 차단"        "$SBX" "$A" 'git status && echo \"x\" && git commit -m y' 2
+chk2 "A(impl) 여러 줄 읽기만 통과 (음성 통제)"         "$SBX" "$A" 'git status\ngit log'                    0
+chk2 "A(impl) 서브셸 읽기 (git status) 통과 (음성 통제)" "$SBX" "$A" '(git status)'                         0
+# (M114 리뷰 차단 1 · 재작업 1) 치환 머리는 세그먼트 구분자다 — 대입 접두 · 옵션 값 · 큰따옴표 안 · 프로세스 치환의 git, 그리고
+# 폴백 추출이 \u000a를 줄바꿈으로 푸는지(사소 3).
+chk2 "A(impl) 대입 접두 치환 x=\$(git stash) 차단"     "$SBX" "$A" 'x=$(git stash)'                         2
+chk2 "A(impl) 옵션 값 안 치환 --format=\$(git stash) 차단" "$SBX" "$A" 'git log --format=$(git stash)'       2
+chk2 "A(impl) 큰따옴표 안 치환 \"\$(git stash)\" 차단" "$SBX" "$A" 'echo \"$(git stash)\"'              2
+chk2 "A(impl) 프로세스 치환 <(git stash) 차단"          "$SBX" "$A" 'cat <(git stash)'                       2
+chk2 "A(impl) 유니코드 이스케이프 줄바꿈 뒤 stash 차단" "$SBX" "$A" 'git status\u000agit stash'              2
+chk2 "A(impl) 대입 접두 치환 읽기 x=\$(git status) 통과 (음성 통제)" "$SBX" "$A" 'x=$(git status)'          0
+# (M114 리뷰 라운드 1 차단 1 · 재작업 2) 치환을 바깥 명령에서 자리표시로 걷어 낸다 — 서브커맨드 앞 옵션 값에 놓인 치환이
+# 바깥 git의 서브커맨드를 가리지 않고(v2.75.0이 막던 꼴), `)` 뒤에 글자가 붙은 치환 안의 git도 보인다. 줄 잇기 · `\git`도 같이 닫는다.
+chk2 "A(impl) 옵션 값 치환 뒤 push: git -C \$(pwd) push 차단" "$SBX" "$A" 'git -C $(pwd) push'              2
+chk2 "A(impl) 옵션 값 백틱 치환 뒤 stash 차단"          "$SBX" "$A" 'git -C `pwd` stash'                     2
+chk2 "A(impl) -c 값 치환 뒤 commit 차단"                "$SBX" "$A" 'git -c user.name=$(whoami) commit -m x' 2
+chk2 "A(impl) 공백 든 치환 뒤 commit 차단"              "$SBX" "$A" 'git -C $(git rev-parse --show-toplevel) commit -m x' 2
+chk2 "A(impl) 꼬리 글자 붙은 치환 x=\$(git stash)y 차단" "$SBX" "$A" 'x=$(git stash)y'                       2
+chk2 "A(impl) 줄 잇기 git 역슬래시-줄바꿈 stash 차단"   "$SBX" "$A" 'git \\\nstash'                          2
+chk2 "A(impl) 별칭 피하기 \\git push 차단"              "$SBX" "$A" '\\git push'                             2
+chk2 "A(impl) 옵션 값 치환 뒤 읽기 git -C \$(pwd) status 통과 (음성 통제)" "$SBX" "$A" 'git -C $(pwd) status' 0
+# (M114 리뷰 라운드 2 차단 1 · 재작업 3) 테두리 문자만으로 된 토큰(`{}`)은 벗겨 비어도 자리표시로 남는다 — 버리면 뒤 인자가 당겨져
+# `-C`가 `push`를 값으로 먹고 `tag`의 이름이 사라진다(v2.75.0은 막던 꼴). 폴백의 `\u` 비ASCII는 토큰을 가르지 않는다(사소 2).
+chk2 "A(impl) 테두리만 남는 옵션 값 git -C {} push 차단"   "$SBX" "$A" 'git -C {} push'                         2
+chk2 "A(impl) xargs 자리 git -C {} push 차단"              "$SBX" "$A" 'ls | xargs -I{} git -C {} push'         2
+chk2 "A(impl) 테두리만 남는 태그 이름 git tag {} 차단"     "$SBX" "$A" 'git tag {}'                             2
+chk2 "A(impl) 비ASCII 이스케이프 든 태그 이름 차단"         "$SBX" "$A" 'git tag x\u00e9-l'                     2
+chk2 "A(impl) 테두리 토큰 든 읽기 git log --format={} 통과 (음성 통제)" "$SBX" "$A" 'git log --format={} -1' 0
+# (M114 리뷰 라운드 3 차단 1~3 · 재작업 4) CR 하나는 구분자가 아니다(bash는 CR에서 명령을 끝내지 않는다) — 토큰 글자다(재작업 4는 공백으로 읽었다 · 아래 재작업 5 항). 걷어 낸 조각에 더해
+# 걷지 않은 원문의 줄과 줄로 가르지 않은 원문도 판정해, 따옴표 안의 닫히지 않은 치환 머리가 바깥 명령을 삼켜도 v2.75.0이 막던 꼴은 막힌다.
+# sh 스캐너는 치환 안의 `$` · `<` · `>`를 닫는 괄호로 읽지 않는다(ps1과 같다).
+chk2 "A(impl) -c 값 뒤 CR 하나 뒤 push 차단"            "$SBX" "$A" 'git -c a.b=1\r push'                   2
+chk2 "A(impl) 따옴표 안 닫히지 않은 치환 머리 뒤 commit 차단" "$SBX" "$A" "git -c a.b='\$(' commit -m x"       2
+chk2 "A(impl) 치환 안 변수 · && 뒤 바깥 push 차단"      "$SBX" "$A" 'git -C $(cd $d && pwd) push'            2
+chk2 "A(impl) -c 값 뒤 CR 하나 뒤 읽기 통과 (음성 통제)" "$SBX" "$A" 'git -c a.b=1\r status'                0
+# (M114 리뷰 라운드 4 차단 1 · 권장 2 · 사소 4 · 재작업 5) 토큰 구분자는 bash가 단어를 가르는 공백 · 탭 · 줄바꿈뿐이다 — 단어 안의 CR · FF · BS ·
+# VT · NBSP는 토큰 글자라 `-c`의 값을 가르지 않는다(CR · FF · BS를 공백으로 읽던 판본은 v2.75.0이 막던 쓰기를 지나보냈다). CR이 있으면 CR을 모두
+# 지운 명령도 읽는다(Git Bash의 bash는 단어 안의 CR을 지운다). 줄 잇기는 줄 끝 역슬래시가 홀수 개일 때만 하고 공백 없이 잇는다.
+chk2 "A(impl) 단어 안 CR 든 -c 값 뒤 commit 차단"        "$SBX" "$A" 'git -c a=b\rc commit -m x'              2
+chk2 "A(impl) 단어 안 \\u000d 든 -c 값 뒤 commit 차단"   "$SBX" "$A" 'git -c a.b=c\u000dd commit -m x'        2
+chk2 "A(impl) 단어 안 FF 든 -c 값 뒤 commit 차단"        "$SBX" "$A" 'git -c a=b\fc commit -m x'              2
+chk2 "A(impl) 단어 안 BS 든 -c 값 뒤 commit 차단"        "$SBX" "$A" 'git -c a=b\bc commit -m x'              2
+chk2 "A(impl) 단어 안 VT 든 -c 값 뒤 commit 차단"        "$SBX" "$A" 'git -c a=b\u000bc commit -m x'          2
+chk2 "A(impl) 단어 안 NBSP 든 -c 값 뒤 commit 차단"      "$SBX" "$A" 'git -c a=b\u00a0c commit -m x'          2
+chk2 "A(impl) CR 지운 읽기 git pu CR sh 차단"            "$SBX" "$A" 'git pu\rsh'                             2
+chk2 "A(impl) 짝수 역슬래시 줄 끝 뒤 commit 차단"        "$SBX" "$A" 'git status \\\\\ngit commit -m x'       2
+chk2 "A(impl) 단어 가운데 줄 잇기 git com-mit 차단"      "$SBX" "$A" 'git com\\\nmit -m x'                    2
+chk2 "A(impl) CR 하나뿐인 -c 값 뒤 push 차단"            "$SBX" "$A" 'git -c \r push'                        2
+chk2 "A(impl) 단어 안 CR 든 -c 값 뒤 읽기 통과 (음성 통제)" "$SBX" "$A" 'git -c a=b\rc status'                0
+# (M114 리뷰 라운드 5 차단 1 · 권장 2 · 재작업 6) 읽기는 바꾸지 않고 더한다 — 잇지 않은 원문의 줄도 판정하므로 줄 잇기가 아닌 자리(bash 주석 · PowerShell
+# 명령)의 줄 끝 `\` 뒤 git 쓰기가 보이고, PowerShell 낱말 규칙(유니코드 공백 · VT · FF에서 가르고 CR은 문장 끝 · 백틱 줄 잇기)으로 한 번 더 읽는다
+# (훅 매처가 Bash|PowerShell이다).
+chk2 "A(impl) 줄 끝 \\ 인 주석 줄 뒤 push 차단"           "$SBX" "$A" '# note\\\ngit push'                     2
+chk2 "A(impl) 줄 끝 \\ 인 PowerShell 경로 뒤 push 차단"   "$SBX" "$A" 'Set-Location C:\\work\\\ngit push'     2
+chk2 "A(impl) PowerShell NBSP로 가른 push 차단"           "$SBX" "$A" 'git\u00a0push'                          2
+chk2 "A(impl) PowerShell VT로 가른 push 차단"             "$SBX" "$A" 'git\u000bpush'                          2
+chk2 "A(impl) PowerShell FF로 가른 push 차단"             "$SBX" "$A" 'git\fpush'                              2
+chk2 "A(impl) PowerShell U+2028로 가른 push 차단"         "$SBX" "$A" 'git\u2028push'                          2
+chk2 "A(impl) PowerShell CR 문장 끝 뒤 push 차단"         "$SBX" "$A" 'git status\rgit push'                   2
+chk2 "A(impl) PowerShell 백틱 줄 잇기 push 차단"          "$SBX" "$A" 'git `\npush'                            2
+chk2 "A(impl) PowerShell NBSP로 가른 읽기 통과 (음성 통제)" "$SBX" "$A" 'git status\u00a0log'                  0
+# (M114 리뷰 라운드 6 차단 1 · 권장 2 · 재작업 7) 한 세그먼트의 git 토큰을 모두 판정한다 — 테두리를 벗기면 git 꼴이 되는 명령 아닌 토큰
+# (따옴표 든 대입 값 · case 패턴 · 경로)이 첫 git으로 서도 뒤의 진짜 쓰기가 보인다. PowerShell 묶음 머리 `@(` · 캐스트 `[형](`도 벗긴다.
+chk2 "A(impl) 따옴표 든 GIT_DIR 접두 뒤 push 차단"        "$SBX" "$A" 'GIT_DIR=\"/srv/git\" git push'          2
+chk2 "A(impl) env 따옴표 든 GIT_DIR 뒤 commit 차단"       "$SBX" "$A" 'env GIT_DIR=\"/srv/git\" git commit -m x' 2
+chk2 "A(impl) case 패턴 (git) 뒤 push 차단"               "$SBX" "$A" 'case \"git\" in (git) git push;; esac'  2
+chk2 "A(impl) 역슬래시 경로 X=C:\\git 뒤 push 차단"       "$SBX" "$A" 'X=C:\\git git push'                     2
+chk2 "A(impl) PowerShell Test-Path 경로 뒤 push 차단"     "$SBX" "$A" 'if (Test-Path \"C:\\src\\git\") { git push }' 2
+chk2 "A(impl) PowerShell @() 안 push 차단"                "$SBX" "$A" '@(git push)'                            2
+chk2 "A(impl) PowerShell [void]() 안 push 차단"           "$SBX" "$A" '[void](git push)'                       2
+chk2 "A(impl) 다음 줄의 list와 갈린 git stash 차단"        "$SBX" "$A" 'git stash\nlist'                        2
+# M114 리뷰 라운드 7 차단 1 - 테두리를 벗겨야 옵션 꼴이 되는 tag 인자는 위치 인자다(bash 중괄호 확장이 git tag -d v1로 펼친다).
+# 여러 줄 tag 읽기 통제는 tag 인자 갈래를 세그먼트마다 한 번 쌓는 판정(차단 2)이 과잉 차단하지 않는지 본다.
+chk2 "A(impl) 중괄호 확장 tag 삭제 git tag {-d,v1} 차단"   "$SBX" "$A" 'git tag {-d,v1}'                      2
+chk2 "A(impl) 중괄호 확장 tag 강제 생성 차단"              "$SBX" "$A" 'git tag {--force,v1}'                 2
+chk2 "A(impl) 테두리 머리 붙은 stash 하위 명령 차단(v2.75.0과 같다)" "$SBX" "$A" 'git stash {list}'                  2
+chk2 "A(impl) tag 읽기 다음 줄의 tag 생성 차단"           "$SBX" "$A" 'git tag -l\ngit tag v2'             2
+chk2 "A(impl) 두 줄의 tag 읽기 통과 (음성 통제)"           "$SBX" "$A" 'git tag -l\ngit tag --contains HEAD'  0
+# M114 리뷰 라운드 8 차단 1 - 테두리를 벗겨야 리다이렉트 꼴이 되는 tag 인자도 위치 인자다(bash는 {>x}를 낱말 {와 리다이렉트로 읽는다).
+# 옵션 값 자리의 git 뒤 push는 옵션 값이 git 꼴이어도 바깥 git의 서브커맨드를 보는지 본다(차단 2의 회귀 닻).
+chk2 "A(impl) 테두리 안 리다이렉트 뒤 tag 삭제 차단"       "$SBX" "$A" 'git tag {>x} -d v1'                   2
+chk2 "A(impl) 테두리 안 리다이렉트만 있는 tag 차단"        "$SBX" "$A" 'git tag {2>&1}'                       2
+chk2 "A(impl) 옵션 값이 git인 push 차단"                  "$SBX" "$A" 'git -C git push'                       2
+chk2 "A(impl) 테두리 안 리다이렉트 든 tag 목록 통과 (음성 통제)" "$SBX" "$A" 'git tag -l {>x}'               0
+# M114 재작업 10 - ps1 판정이 정규식 앞에 둔 빠른 길 둘(git 토큰 앞검사의 .exe 꼴 · tag 인자 머리 글자의 숫자 리다이렉트)을 묻는다.
+chk2 "A(impl) git.exe push 차단"                          "$SBX" "$A" 'git.exe push'                          2
+chk2 "A(impl) 표준 오류를 돌린 tag 목록 통과 (음성 통제)"  "$SBX" "$A" 'git tag 2>/dev/null'                   0
+# sh 판정 awk 앞에서 CR을 바꿔 두는 자리를 묻는다 - 세그먼트 끝의 CR을 Git Bash gawk가 지우면 -l CR이 목록 옵션으로 읽혀 tag 생성이 지나간다.
+chk2 "A(impl) 세그먼트 끝 CR 붙은 -l 뒤 tag 생성 차단"      "$SBX" "$A" 'git tag v1 -l\r;echo'                 2
+chk2 "A(impl) 따옴표 든 GIT_DIR 접두 뒤 읽기 통과 (음성 통제)" "$SBX" "$A" 'GIT_DIR=\"/srv/git\" git status'    0
+chk2 "A(impl) PowerShell @() 안 읽기 통과 (음성 통제)"    "$SBX" "$A" '@(git status)'                          0
+
 # 시나리오 11: phase=debug 가드 회귀 (M29 결정 2) — debug는 phase≠release이므로 가드 코드를
 # 수정하지 않아도 기존 규칙이 그대로 적용된다: 쓰기는 차단, 읽기는 통과.
 # 시나리오 10과 동일 취지로 읽기 통과 + 쓰기 차단을 같은 phase에서 함께 단언한다(음성 통제 —

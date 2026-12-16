@@ -63,13 +63,15 @@ classify() { # <repo> → 라벨
         # (M108 리뷰 차단 1) 리뷰 보고서는 라운드마다 다시 쓰인다 — debug 릴리즈가 「불가」판을 싣고 간 뒤 재작업한 사이클은 트리에 있어도 아직 나가지 않았다.
         if [ -z "$mk" ]; then
             lt=$(git -C "$r" tag -l 'v*' 2>/dev/null | grep -E '^v[0-9]+(\.[0-9]+){1,3}$' | sort -V | tail -1)   # locale-exempt: version-sort (classify의 마일스톤 정렬과 같은 자리)
+            # (M114 · rf-141) 견주는 것은 본문(첫 `## 정오표` 제목 줄 앞까지)이다 — 릴리즈된 보고서에 덧붙인 정오표는 그 보고서를 미릴리즈로 되살리지 않는다(`review-released`).
             if [ -n "$lt" ] && [ -n "$(git -C "$r" ls-tree --name-only "$lt" -- "docs/reports/${n}-review.md" 2>/dev/null)" ] \
-                && git -C "$r" diff --quiet "$lt" -- "docs/reports/${n}-review.md" 2>/dev/null; then echo "milestone-needed"; return; fi
+                && [ "$(git -C "$r" show "$lt:docs/reports/${n}-review.md" 2>/dev/null | rr_body)" = "$(rr_body < "$r/docs/reports/${n}-review.md")" ]; then echo "milestone-needed"; return; fi
         fi
         echo "release-ready"; return                                                           # release 가능
     fi
     echo "unknown"
 }
+rr_body() { tr -d '\r' | LC_ALL=C awk '/^## 정오표/ { exit } { b = b $0 "\n" } END { sub(/[ \t\n]+$/, "", b); printf "%s", b }'; }   # stdin → 리뷰 보고서 본문(첫 `## 정오표` 제목 줄 앞까지 · M114 `review-released`)
 release_mark() { LC_ALL=C sed -n 's/^- released: \(v[0-9][0-9.]*\).*$/\1/p' "$1" | head -1; }   # <마일스톤 문서> → 표지 버전(없으면 빈 값)
 # (M103 · rf-129) `release 가능`의 advisory 인자 — 표지가 있으면 표지의 버전, 없으면 리뷰의 추천 버전(규약 "advisory 계획 규칙" 절의 매핑)
 release_arg() { # <repo> → v{X}
@@ -254,13 +256,22 @@ chk "표지 + 태그: 이미 나갔다 → milestone 필요" "$(classify "$MK/ma
 chk "표지만(그 버전의 태그 없음 · 옛 태그 v0.2.0 있음): 릴리즈 진행 중 → release 가능" "$(classify "$MK/marked-only")" "release-ready"
 chk "표지만: release 인자는 표지의 버전(리뷰 추천 v0.2.0이 아니다)" "$(release_arg "$MK/marked-only")" "v0.3.0"
 # (M108 · rf-133) 표지 없이 나간 사이클 — 리뷰 보고서가 마지막 릴리즈 태그의 트리에 있고 그 뒤 바뀌지 않았으면 이미 나갔다. 옛 태그만 있고 그 트리에 보고서가 없으면 release 가능(태그가 있기만 하면 나갔다고 보는 구현이면 붉다).
-for _m in unmarked-out unmarked-old unmarked-rewritten; do
+for _m in unmarked-out unmarked-old unmarked-rewritten unmarked-errata unmarked-crlf unmarked-trailing-ws; do
     _r="$MK/$_m"; mkdir -p "$_r/docs/milestones" "$_r/docs/reports"; git -C "$_r" init -q
     printf '# M1\n' > "$_r/docs/milestones/M1.md"; printf '# M1 impl\n' > "$_r/docs/reports/M1-impl.md"
     printf '## release verdict\n\n**가능** — 추천: **v0.2.0 (minor)**\n' > "$_r/docs/reports/M1-review.md"
 done
 mk_tree_tag "$MK/unmarked-out" v0.2.0 docs/reports/M1-review.md
 mk_tag "$MK/unmarked-old" v0.1.0
+# (M114 · rf-141) 나간 리뷰 보고서에 정오표를 덧붙였다 — 본문은 그대로이므로 여전히 나갔다(파일 전체를 견주는 구현이면 붉다).
+mk_tree_tag "$MK/unmarked-errata" v0.2.0 docs/reports/M1-review.md
+printf '\n## 정오표\n\n- 2026-12-11 본문 한 곳 정정\n' >> "$MK/unmarked-errata/docs/reports/M1-review.md"
+# (M114 리뷰 권장 · 재작업 1) autocrlf 체크아웃 — 태그의 블롭은 LF, 작업 트리는 같은 본문의 CRLF다. 손대지 않았으므로 나갔다(바이트로 견주면 붉다).
+mk_tree_tag "$MK/unmarked-crlf" v0.2.0 docs/reports/M1-review.md
+_cf="$MK/unmarked-crlf/docs/reports/M1-review.md"; LC_ALL=C awk '{ printf "%s\r\n", $0 }' "$_cf" > "$_cf.tmp" && mv "$_cf.tmp" "$_cf"
+# (M114 리뷰 라운드 1 사소 5 · 재작업 2) 나간 리뷰 보고서의 마지막 본문 줄에 공백만 붙었다 — 끝 공백은 견주지 않으므로 나갔다(ps1 사본과 같게).
+mk_tree_tag "$MK/unmarked-trailing-ws" v0.2.0 docs/reports/M1-review.md
+printf '## release verdict\n\n**가능** — 추천: **v0.2.0 (minor)**  \n\n' > "$MK/unmarked-trailing-ws/docs/reports/M1-review.md"
 # (M108 리뷰 차단 1) 진행 중 사이클의 debug 릴리즈가 「불가」판 리뷰를 태그에 싣고 간 뒤, 재작업으로 「가능」을 다시 썼다 — 트리에 있어도 아직 나가지 않았다.
 _rw="$MK/unmarked-rewritten/docs/reports/M1-review.md"; _rv=$(cat "$_rw")
 printf '## release verdict\n\n**불가** — 차단 1\n' > "$_rw"; mk_tree_tag "$MK/unmarked-rewritten" v0.2.0 docs/reports/M1-review.md
@@ -268,6 +279,9 @@ printf '%s\n' "$_rv" > "$_rw"
 chk "표지 없음 + 리뷰 보고서가 마지막 태그 트리에 있다: 이미 나갔다 → milestone 필요" "$(classify "$MK/unmarked-out")" "milestone-needed"
 chk "표지 없음 + 옛 태그 v0.1.0의 트리에 리뷰 보고서가 없다: release 가능" "$(classify "$MK/unmarked-old")" "release-ready"
 chk "표지 없음 + 태그 트리의 리뷰 보고서(불가판)를 재작업 뒤 다시 썼다: 아직 나가지 않았다 → release 가능" "$(classify "$MK/unmarked-rewritten")" "release-ready"
+chk "표지 없음 + 나간 리뷰 보고서에 정오표만 덧붙였다: 본문이 그대로라 이미 나갔다 → milestone 필요" "$(classify "$MK/unmarked-errata")" "milestone-needed"
+chk "표지 없음 + 나간 리뷰 보고서를 CRLF 작업 트리로 체크아웃했다(블롭은 LF): 손대지 않았으므로 이미 나갔다 → milestone 필요" "$(classify "$MK/unmarked-crlf")" "milestone-needed"
+chk "표지 없음 + 나간 리뷰 보고서의 끝에 공백 · 빈 줄만 붙었다: 본문이 그대로라 이미 나갔다 → milestone 필요" "$(classify "$MK/unmarked-trailing-ws")" "milestone-needed"
 chk "표지 없음(repo-a): release 인자는 리뷰 추천 — 회귀" "$(release_arg "$A")" "v0.2.0"
 chk "교차 요약 일곱 버킷 1:1" "$(summarize "$P")" "release=2 review=1 impl=1 milestone=1 fix=1 dbgopen=1 dbgrel=1"
 

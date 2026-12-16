@@ -28,7 +28,7 @@ raw_input=$(cat)
 # 앞선 판본이 여기 "판정은 불변"이라 적었다가 M42 리뷰의 반례로 무너졌다 — ps1 사본에 같은 주석이 있다.
 #
 # **두 사본을 나눠 든다**(M42-T09). `raw_input` = 도착한 그대로의 입력, `input` = 정규화된 사본.
-#   * `input`은 **구조 파싱에만** 쓴다 — `cwd`·`command` 추출(jq 경로·sed 폴백) 두 자리뿐이다.
+#   * `input`은 **구조 파싱에만** 쓴다 — `cwd`·`command` 추출(jq 경로·폴백 — `cwd`는 sed, `command`는 awk · M114) 두 자리뿐이다.
 #   * 아래 `cmd` 추출이 실패했을 때 도는 **보수적 폴백 스캔은 `raw_input`을 훑는다.**
 # 정규화한 문자열을 폴백에까지 물리면 첫 '{' 앞의 바이트가 **스캔 범위에서도** 사라진다. 실측:
 # JSON이 아닌 원시 입력 `git commit -m "a{b}"`가 `{b}"`로 잘려 폴백이 git 쓰기를 못 보고 통과했다
@@ -44,8 +44,13 @@ esac
 # 명령이 실제 실행되는 작업 디렉터리(cwd)의 git 레포 루트에서 .tide/phase를 읽는다.
 # 1) 훅 입력 JSON의 cwd 필드 → 2) git -C "$cwd" rev-parse --show-toplevel →
 # 3) 못 구하면 기존 동작으로 폴백(${CLAUDE_PROJECT_DIR:-.}). 폴백해도 phase 없으면 무차단.
+# 추출 경로: jq가 있으면 jq, 없으면 폴백(아래). `TIDE_GUARD_EXTRACT=sed`는 jq가 있어도 폴백을 타게 한다 —
+# 두 경로가 같은 판정을 내는지 한 셸에서 묻는 하니스용 손잡이다(M114 · tests/multi-repo). 두 경로는 NUL 말고는 같은 글자를 낸다 — 아래 추출 주석이 그 범위를 적는다.
+use_jq=0
+if [ "${TIDE_GUARD_EXTRACT:-}" != sed ] && command -v jq >/dev/null 2>&1; then use_jq=1; fi
+
 cwd=""
-if command -v jq >/dev/null 2>&1; then
+if [ "$use_jq" = 1 ]; then
     cwd=$(printf '%s' "$input" | jq -r '.cwd // empty')
 else
     # 키를 JSON 구조 경계({·,·공백)로 앵커링해 "..._cwd" 같은 부분일치 오인을 줄인다(판정 불변).
@@ -78,91 +83,238 @@ phase=$(head -n 1 "$phase_file" | tr -d '[:space:]')
 # 서브커맨드 이름(commit-graph·cat-file commit)의 부분일치는 무시한다. tag는 읽기 옵션만/인자
 # 없음이면 목록(읽기), 쓰기 옵션이나 목록 옵션 없는 위치 인자(태그명)면 생성/삭제(쓰기).
 # stash는 list·show·create만 읽기이고 나머지 꼴은 stash 왕복(넣기·꺼내기·정리)이라 쓰기다(M113).
-# 단일 원본 규약 = docs/conventions.md "tide-guard hook" 절. 집행 = tests/multi-repo.
-seg_is_write() {
-    # 토큰 분리는 기본 IFS(공백·탭·개행)로 — 호출부가 IFS=개행으로 세그먼트를 돌리므로
-    # 여기서 잠시 기본 분리로 되돌린 뒤 위치 파라미터로 토큰화한다.
-    _oifs=$IFS; unset IFS
-    set -f
-    # shellcheck disable=SC2086
-    set -- $1
-    set +f
-    IFS=$_oifs
-    found_git=0
-    while [ $# -gt 0 ]; do
-        case $1 in
-            git|*/git|git.exe|*/git.exe) found_git=1; shift; break ;;
-            *) shift ;;
-        esac
-    done
-    [ "$found_git" = 1 ] || return 1
-    sub=""
-    while [ $# -gt 0 ]; do
-        case $1 in
-            -C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--exec-path)
-                shift; [ $# -gt 0 ] && shift; continue ;;
-            -*) shift; continue ;;
-            *) sub=$1; shift; break ;;
-        esac
-    done
-    case $sub in
-        commit|push) return 0 ;;
-        tag) ;;
-        stash)
-            # stash는 하위 서브커맨드로 가른다(M113 · #74) — list·show·create는 읽기(create는
-            # 객체만 쓰고 ref를 쓰지 않는다), 인자 없음 · 옵션 시작(push의 생략형) · 그 밖은 쓰기.
-            [ $# -gt 0 ] || return 0
-            case $1 in
-                list|show|create) return 1 ;;
-                *) return 0 ;;
-            esac ;;
-        *) return 1 ;;
-    esac
-    wopt=0; rlist=0; pos=0
-    while [ $# -gt 0 ]; do
-        case $1 in
-            '>'*|'<'*|'1>'*|'2>'*|'&>'*) break ;;
-            -a|--annotate|-s|--sign|-u|--local-user|-m|--message|-F|--file|-e|--edit|-f|--force|-d|--delete|--create-reflog) wopt=1 ;;
-            -m?*|-F?*|-u?*) wopt=1 ;;
-            -l|--list|--contains|--no-contains|--points-at|--merged|--no-merged|--column|--no-column|-i|--ignore-case|-v|--verify|--omit-empty) rlist=1 ;;
-            -n|-n[0-9]*) rlist=1 ;;
-            --sort|--sort=*|--format|--format=*) rlist=1 ;;
-            -*) : ;;
-            *) pos=1 ;;
-        esac
-        shift
-    done
-    [ "$wopt" = 1 ] && return 0
-    [ "$pos" = 1 ] && [ "$rlist" = 0 ] && return 0
-    return 1
+# 세그먼트는 `&` `|` `;`, 줄바꿈으로 가르고(CR은 토큰 글자다 — 아래 세그먼트 반복 주석 · M114 리뷰 라운드 4 차단 1), 치환은 바깥 명령에서 자리표시로 걷어 그 안을 따로 보며, 토큰의 서브셸 · 묶음
+# 테두리는 벗긴 뒤 본다(M114). 한 세그먼트의 git 토큰은 모두 차례로 판정한다(M114 리뷰 라운드 6 차단 1). 걷어 낸 조각에 더해 걷지 않은 원문의 줄과 줄로 가르지 않은 원문도 판정해 하나라도 쓰기면 막는다. 원래 명령에 더해
+# 줄을 이은 명령 · PowerShell 낱말 규칙으로 바꾼 명령 · CR을 지운 명령도 같게 읽는다(M114 재작업 5 · 6 — 읽기는 바꾸지 않고 더한다)
+# (리뷰 라운드 3 차단 2 — 따옴표 안의 닫히지 않은 치환 머리가 바깥 명령을 삼켰다). 단일 원본 규약 = docs/conventions.md "tide-guard hook" 절. 집행 = tests/multi-repo.
+# 세그먼트 판정은 awk 한 번으로 한다(M114 재작업 10) — 아래 `judge_awk`가 세그먼트(한 줄)마다 토큰을 가르고 판정해, 하나라도 쓰기면 `W`를 내고 멈춘다.
+# 셸 함수로 짜던 판본은 지연이 둘이었다(M114 리뷰 라운드 9 차단 1 · 2): 테두리를 한 글자씩 `${_t%?}`로 벗겨 같은 테두리 글자가 길게 이어진 토큰
+# 하나가 길이의 제곱으로 들었고(`git tag -l` + `)`×64000 + `; git push`가 sh 폴백 112초), 토큰을 위치 파라미터 번호(`eval "_x=\${$_k}"`)로
+# 읽어 번호가 클수록 한 번 읽는 값이 들어 토큰 수보다 빨리 늘었다(`git tag -l` + `x `×80000이 쓰기 없이 82초). 훅 시간 제한을 넘기면 판정을 피한다.
+# awk 판본은 토큰마다 꼬리와 머리를 자리 번호로 한 번에 벗기고, 토큰을 배열 번호로 읽는다 — 판정 규칙은 셸 판본과 같다. ps1 사본(Strip-Wrap ·
+# Test-GitWriteSegment)과 같은 규칙이다. 토큰 구분자는 공백 · 탭이다(세그먼트는 줄 하나라 줄바꿈이 없다 — bash가 단어를 가르는 글자).
+#
+# 테두리(M114): 꼬리의 `)` `}` 백틱 `"`를 먼저 모두 벗기고, 남은 것의 머리에서 `(` `{` · PowerShell 묶음 머리 `@(` · 캐스트 `[형](`(첫 `](`까지)를
+# 되풀이해 벗긴다(M114 리뷰 라운드 6 권장 2 — `@(git push)` · `[void](git push)`). 명령 치환 · 프로세스 치환은 여기서가 아니라 아래 세그먼트 분리
+# 앞의 awk가 걷어 낸다(M114 재작업 2). git 토큰은 `git` · 경로가 붙은 `…/git` · 별칭을 피하는 `\git`과 그 `.exe` 꼴이다(M114 재작업 2).
+#
+# 한 세그먼트의 판정: 토큰의 테두리는 판정이 그 토큰을 읽을 때 벗긴 값으로 보고, 옵션 값은 원문 토큰 하나로 건너뛴다 — 테두리 문자만으로 된 값
+# (`git -C {} push`의 `{}`)이 사라져 뒤 인자가 당겨지지 않는다(M114 리뷰 라운드 2 차단 1). 세그먼트의 git 토큰을 **모두** 차례로 판정한다(리뷰
+# 라운드 6 차단 1 — git 앞의 명령 아닌 토큰 `GIT_DIR="/srv/git"` · `(git)`이 벗기면 git 꼴이 되어 첫 git으로 서던 판본은 뒤의 진짜 `git push`를
+# 보지 않았다). 한 git의 판정이 쓰기가 아니면 그 git의 서브커맨드 자리부터 다음 git을 찾는다 — 옵션 값으로 건너뛴 토큰(`-C git`의 `git`)은 다시
+# git 후보로 보지 않는다(리뷰 라운드 8 차단 2). 테두리만 있는 토큰(`{`)은 벗기면 빈 서브커맨드라 빈 값이 아니라 표지(`f`)로 찾았는지 가른다.
+# stash는 하위 서브커맨드로 가른다(M113 · #74) — list · show · create는 읽기, 인자 없음 · 옵션 시작 · 그 밖은 쓰기. 하위 서브커맨드의 원문 머리에
+# 테두리(`(` · `{` · `@(` · `[`)가 붙어 있으면 읽기로 보지 않는다(M114 재작업 8 — v2.75.0처럼 원문 토큰으로 가른다).
+# tag의 판정은 그 tag 뒤부터 리다이렉트(또는 세그먼트 끝)까지의 인자 전부로 한다 — 쓰기 옵션이 있거나, 위치 인자가 있고 목록 옵션이 없으면 쓰기.
+# 그 범위의 갈래 셋(쓰기 옵션 · 목록 옵션 · 위치 인자)은 세그먼트마다 한 번, 오른쪽에서 왼쪽으로 쌓아 자리마다 둔다(M114 리뷰 라운드 7 차단 2 —
+# tag마다 끝까지 다시 읽던 판본은 tag 수 × 토큰 수가 들었다). 테두리를 벗겨야 옵션 꼴이나 리다이렉트 꼴이 되는 tag 인자는 위치 인자다(리뷰 라운드
+# 7 차단 1 — bash는 `git tag {-d,v1}`을 중괄호 확장으로 `git tag -d v1`로 실행한다 · 리뷰 라운드 8 차단 1 — bash는 `{>x}`를 낱말 `{`와
+# 리다이렉트로 읽는다). tag 인자의 갈래는 r 리다이렉트(판정 끝) · w 쓰기 옵션 · l 목록 옵션 · o 그 밖의 옵션 · p 위치 인자다.
+# `git` 낱말이 없는 세그먼트는 쓰기일 수 없다 — 토큰을 가르지 않는다(M114 리뷰 라운드 2 사소 4).
+judge_awk='
+function strip(t,    e, p, c, q, np, k, pos) {
+    e = length(t)
+    while (e > 0 && index(")}`\"", substr(t, e, 1))) e--
+    p = 1; np = -1; k = 0
+    while (p <= e) {
+        c = substr(t, p, 1)
+        if (c == "(" || c == "{") { p++; continue }
+        if (c == "@" && p < e && substr(t, p + 1, 1) == "(") { p += 2; continue }
+        if (c != "[") break
+        if (np < 0) { np = 0; for (q = 1; q < e; q++) if (substr(t, q, 1) == "]" && substr(t, q + 1, 1) == "(") pos[++np] = q }
+        while (k < np && pos[k + 1] <= p) k++
+        if (k >= np) break
+        k++; p = pos[k] + 2
+    }
+    return (p <= e) ? substr(t, p, e - p + 1) : ""
 }
+function isgit(t) { return t == "git" || t == "git.exe" || t ~ /[\/\\]git$/ || t ~ /[\/\\]git\.exe$/ }
+function redir(t) { return t ~ /^(>|<|1>|2>|&>)/ }
+function tagcls(raw, t) {
+    if (t ~ /^-/ && raw !~ /^-/) return "p"
+    if (redir(t) && !redir(raw)) return "p"
+    if (redir(t)) return "r"
+    if (index(" -a --annotate -s --sign -u --local-user -m --message -F --file -e --edit -f --force -d --delete --create-reflog ", " " t " ")) return "w"
+    if (t ~ /^-[mFu]./) return "w"
+    if (index(" -l --list --contains --no-contains --points-at --merged --no-merged --column --no-column -i --ignore-case -v --verify --omit-empty ", " " t " ")) return "l"
+    if (t == "-n" || t ~ /^-n[0-9]/) return "l"
+    if (t == "--sort" || t ~ /^--sort=/ || t == "--format" || t ~ /^--format=/) return "l"
+    if (t ~ /^-/) return "o"
+    return "p"
+}
+function segw(n,    k, i, sb, f, t, tf, a, b, p, j, c) {
+    k = 0; tf = 0
+    while (k < n) {
+        k++
+        if (!isgit(S[k])) continue
+        i = k; sb = ""; f = 0
+        while (i < n) {
+            i++; t = S[i]
+            if (index(" -C -c --git-dir --work-tree --namespace --super-prefix --exec-path ", " " t " ")) { i++; continue }
+            if (t ~ /^-/) continue
+            sb = t; f = 1; break
+        }
+        if (f) k = i - 1; else k = n
+        if (sb == "commit" || sb == "push") return 1
+        if (sb == "stash") {
+            if (i >= n) return 1
+            i++
+            if (T[i] ~ /^(\(|\{|@\(|\[)/) return 1
+            if (S[i] == "list" || S[i] == "show" || S[i] == "create") continue
+            return 1
+        }
+        if (sb != "tag") continue
+        if (!tf) {
+            a = 0; b = 0; p = 0
+            for (j = n; j > 0; j--) {
+                c = tagcls(T[j], S[j])
+                if (c == "r") { a = 0; b = 0; p = 0 }
+                else if (c == "w") a = 1
+                else if (c == "l") b = 1
+                else if (c == "p") p = 1
+                TW[j] = a; TL[j] = b; TP[j] = p
+            }
+            tf = 1
+        }
+        i++
+        if (i > n) continue
+        if (TW[i]) return 1
+        if (TP[i] && !TL[i]) return 1
+    }
+    return 0
+}
+{
+    if (!index($0, "git")) next
+    m = split($0, R, /[ \t]+/); n = 0
+    for (j = 1; j <= m; j++) if (R[j] != "") { n++; T[n] = R[j]; S[n] = strip(R[j]) }
+    if (segw(n)) { print "W"; exit }
+}'
 
 # 실제 셸 명령을 추출한다(서브커맨드 판정용) — 추출은 **정규화된 `input`** 위에서 한다.
 # 추출 실패 시 보수적으로 기존 부분일치 규칙으로 폴백하며, 그 스캔은 **정규화되지 않은
 # `raw_input`**을 훑는다(위 정규화 블록 주석 참조) — 파싱 불가 입력에서 과소 차단을 막는다.
-if command -v jq >/dev/null 2>&1; then
+# 폴백 경로는 awk로 JSON 문자열을 왼쪽부터 한 번 읽어 이스케이프를 푼다(M114). 앞선 sed 경로는 값을
+# `[^"]*`로 잘라 이스케이프된 따옴표(`\"`)에서 명령이 끊겼고(뒤의 `&& git commit`이 보이지 않았다),
+# `\n` · `\r` · `\t`를 풀지 않아 여러 줄 · 탭으로 이은 명령이 한 세그먼트로 남았다 — jq 경로와 판정이 갈렸다.
+# 왼쪽부터 한 번 읽으므로 `\\n`(역슬래시 뒤의 n)은 개행이 아니라 `\n` 두 글자로 남는다. 이스케이프는 jq와 같은 글자로 푼다 —
+# `\b` · `\f`는 BS · FF로, `\uXXXX`는 그 코드포인트의 UTF-8 바이트로(`\u0026` = `&`가 세그먼트 구분자다), 서로게이트 짝은 한 글자로,
+# 짝 없는 서로게이트는 U+FFFD로 푼다. NUL만 `_`로 둔다(셸 문자열에 담을 수 없다). 아래 PowerShell 낱말 규칙의 덧읽기가 NBSP · U+2028 같은
+# 글자를 알아봐야 하므로 ASCII 밖 글자를 `_`로 뭉개던 판본(M114 리뷰 라운드 2 사소 2)을 바꿨다(M114 리뷰 라운드 5 권장 2). `\b` · `\f` ·
+# `\u00e9`를 공백으로 풀던 판본은 `git -c a=b\fc commit` · `git tag x\u00e9-l`을 잘못 읽었다(리뷰 라운드 4 차단 1 · 라운드 2 사소 2).
+# 키가 없거나 문자열이 닫히지 않으면 빈 값 — 아래 보수적 폴백 스캔으로 간다.
+if [ "$use_jq" = 1 ]; then
     cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty')
 else
-    cmd=$(printf '%s' "$input" | sed -n 's/.*[{,[:space:]]"command"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
-    if [ -n "$cmd" ]; then
-        cmd=$(printf '%s' "$cmd" | sed -e 's/\\"/"/g' -e 's/\\\\/\\/g' -e 's/\\\//\//g')
-    fi
+    cmd=$(printf '%s' "$input" | LC_ALL=C awk '
+        function hex4(p,    v, k) {
+            v = 0; p = tolower(p)
+            for (k = 1; k <= 4; k++) v = v * 16 + index("0123456789abcdef", substr(p, k, 1)) - 1
+            return v
+        }
+        function utf8(v) {
+            if (v == 0) return "_"
+            if (v < 128) return sprintf("%c", v)
+            if (v < 2048) return sprintf("%c%c", 192 + int(v / 64), 128 + v % 64)
+            if (v < 65536) return sprintf("%c%c%c", 224 + int(v / 4096), 128 + int(v / 64) % 64, 128 + v % 64)
+            return sprintf("%c%c%c%c", 240 + int(v / 262144), 128 + int(v / 4096) % 64, 128 + int(v / 64) % 64, 128 + v % 64)
+        }
+        { s = s (NR > 1 ? "\n" : "") $0 }
+        END {
+            if (!match(s, /"command"[ \t\r\n]*:[ \t\r\n]*"/)) exit
+            i = RSTART + RLENGTH; n = length(s); out = ""
+            while (i <= n) {
+                c = substr(s, i, 1)
+                if (c == "\"") { printf "%s", out; exit }
+                if (c == "\\" && i < n) {
+                    i++; d = substr(s, i, 1)
+                    if (d == "n") c = "\n"
+                    else if (d == "r") c = "\r"
+                    else if (d == "t") c = "\t"
+                    else if (d == "b") c = "\b"
+                    else if (d == "f") c = "\f"
+                    else if (d == "u") {
+                        v = hex4(substr(s, i + 1, 4)); i += 4
+                        if (v >= 55296 && v < 56320 && substr(s, i + 1, 2) == "\\u" && (w = hex4(substr(s, i + 3, 4))) >= 56320 && w < 57344) {
+                            v = 65536 + (v - 55296) * 1024 + (w - 56320); i += 6
+                        } else if (v >= 55296 && v < 57344) v = 65533
+                        c = utf8(v)
+                    } else c = d
+                }
+                out = out c; i++
+            }
+        }')
 fi
 
 block_msg="tide-guard: '$phase' 단계에서는 git 쓰기(commit·태그 생성/삭제·push·stash 쓰기)가 차단됩니다 — 읽기는 허용됩니다. git 쓰기는 /tide:release 단계에서만 가능합니다."
 
 if [ -n "$cmd" ]; then
-    oldIFS=$IFS
-    IFS='
-'
-    for seg in $(printf '%s' "$cmd" | tr '&|;' '\n\n\n'); do
-        if seg_is_write "$seg"; then
-            IFS=$oldIFS
-            echo "$block_msg" >&2
-            exit 2
-        fi
-    done
-    IFS=$oldIFS
+    # 세그먼트 구분자는 `&` `|` `;`와 줄바꿈이다(여러 줄 명령의 둘째 줄부터를 따로 본다). 토큰 구분자는 공백 · 탭 · 줄바꿈뿐이다 — bash가 단어를 가르는 글자다.
+    # CR은 줄 끝에 있어도 토큰 글자로 둔다 — Linux bash는 CR에서 단어를 가르지 않는다(M114 리뷰 라운드 4 차단 1 — CR을 공백으로 읽던 판본은
+    # `git -c a=b` CR `c commit`을 지나보냈다). Git Bash의 bash는 단어 안의 CR을 지우고 실행하므로(`pu` CR `sh`가 `push`다) CR이 있으면 CR을 모두 지운 명령을
+    # 한 번 더 읽는다 — 두 읽기 중 하나라도 쓰기면 막는다. 줄 끝 `\`의 줄 잇기는 덧읽기다 — 줄 끝 역슬래시가 홀수 개일 때만 잇고 사이에 공백을 넣지 않은
+    # 명령을 원래 명령에 더해 읽는다(bash가 주석 밖에서 그렇게 잇는다 · 짝수 개는 이스케이프된 역슬래시다 — M114 리뷰 라운드 4 사소 4). 주석 안 ·
+    # PowerShell 명령의 줄 끝 `\`는 줄 잇기가 아니므로 잇지 않은 원래 명령도 늘 읽는다(M114 리뷰 라운드 5 차단 1 — 이은 명령만 읽던 판본은
+    # `# note\` 줄바꿈 `git push`를 지나보냈다). PowerShell 도구 명령도 이 훅을 타므로(매처 Bash|PowerShell) PowerShell 낱말 규칙으로 바꾼 명령 —
+    # CR은 줄바꿈, 줄 끝 백틱은 줄 잇기, VT · FF · 유니코드 공백(UTF-8 바이트열)은 공백 — 도 읽는다(리뷰 라운드 5 권장 2).
+    # 치환(`$(…)` · `<(…)` · `>(…)` · 백틱 쌍)은 awk가 걷어 낸다(M114 재작업 2): 바깥 명령에서는 치환 구간을 자리표시 `_S_`로 바꾸고,
+    # 치환 안의 명령은 따로 한 줄로 낸다. 그래서 바깥 git의 서브커맨드도(`git -C $(pwd) push`), 치환 안의 git도(`x=$(git stash)y`)
+    # 각자 자기 세그먼트에서 판정된다(M114 리뷰 라운드 1 차단 1: 치환 머리를 구분자로 쓰던 판본은 바깥 명령을 머리에서 잘랐다).
+    # 괄호 짝은 치환 안에서만 세고, 치환 안의 `$` `<` `>`는 닫는 괄호가 아니다(리뷰 라운드 3 차단 3 — 닫기 갈래로 떨어져 치환을 일찍 닫았다).
+    # 따옴표는 보지 않는다 — 그래서 끝에 원문(줄마다)과 줄로 가르지 않은 원문을 함께 낸다. ps1 사본의 Split-Subst와 같은 규칙이다.
+    # 갈라 낸 세그먼트는 위 `judge_awk`가 한 번에 판정한다(M114 재작업 10). 그 앞에서 CR을 `\001`로 바꾼다 — 세그먼트 끝에 온 CR을 Git Bash의 gawk가
+    # 텍스트 모드로 읽으며 지우면 CR이 토큰 글자라는 위 규칙이 깨진다. 판정은 CR을 따로 보지 않으므로 두 글자는 판정에서 같다.
+    verdict=$(printf '%s' "$cmd" | LC_ALL=C awk '
+        function rep(s, re, by,    A, n, k, r) {
+            n = split(s, A, re); r = A[1]
+            for (k = 2; k <= n; k++) r = r by A[k]
+            return r
+        }
+        function prep(s,    L, m, k, r, cont, e, b) {
+            m = split(s, L, "\n"); r = ""; cont = 0
+            for (k = 1; k <= m; k++) {
+                e = length(L[k]); b = 0
+                while (b < e && substr(L[k], e - b, 1) == "\\") b++
+                r = r ((k > 1 && !cont) ? "\n" : "") ((b % 2 && k < m) ? substr(L[k], 1, e - 1) : L[k])
+                cont = b % 2
+            }
+            return r
+        }
+        function scan(s,    n, d, i, c, st, t, buf, bt, par) {
+            n = length(s); d = 0; buf[0] = ""; st = 1
+            for (i = 1; i <= n; i++) {
+                c = substr(s, i, 1)
+                if (c != "$" && c != "<" && c != ">" && c != "`" && c != "(" && c != ")") continue
+                if ((c == "$" || c == "<" || c == ">") && substr(s, i + 1, 1) == "(") {
+                    buf[d] = buf[d] substr(s, st, i - st) "_S_"; d++; buf[d] = ""; bt[d] = 0; par[d] = 0; i++; st = i + 1; continue
+                }
+                if (c == "`") {
+                    buf[d] = buf[d] substr(s, st, i - st); st = i + 1
+                    if (d > 0 && bt[d]) { print buf[d]; d--; continue }
+                    buf[d] = buf[d] "_S_"; d++; buf[d] = ""; bt[d] = 1; continue
+                }
+                if (d == 0 || bt[d] || c == "$" || c == "<" || c == ">") continue
+                if (c == "(") par[d]++
+                else if (par[d] > 0) par[d]--
+                else { buf[d] = buf[d] substr(s, st, i - st); st = i + 1; print buf[d]; d-- }
+            }
+            buf[d] = buf[d] substr(s, st)
+            while (d > 0) { print buf[d]; d-- }
+            print buf[0]
+            print s
+            print rep(s, "\n", " ")
+        }
+        { s = s (NR > 1 ? "\n" : "") $0 }
+        END {
+            scan(s); t = prep(s); if (t != s) scan(t)
+            ps = rep(rep(s, "\r", "\n"), "`\n", "")
+            ps = rep(ps, "\013|\014|\302\205|\302\240|\341\232\200|\342\200\200|\342\200\201|\342\200\202|\342\200\203|\342\200\204|\342\200\205|\342\200\206|\342\200\207|\342\200\210|\342\200\211|\342\200\212|\342\200\250|\342\200\251|\342\200\257|\342\201\237|\343\200\200", " ")
+            if (ps != s) scan(ps)
+            if (index(s, "\r")) { s = rep(s, "\r", ""); scan(s); t = prep(s); if (t != s) scan(t) }
+        }' | tr '&|;\r' '\n\n\n\001' | LC_ALL=C awk "$judge_awk")
+    if [ "$verdict" = W ]; then
+        echo "$block_msg" >&2
+        exit 2
+    fi
     exit 0
 else
     # 보수적 폴백 — **원본**(`raw_input`)을 훑는다. 정규화 사본을 쓰면 첫 '{' 앞의 git 쓰기가
