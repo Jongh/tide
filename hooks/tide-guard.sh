@@ -93,6 +93,11 @@ phase=$(head -n 1 "$phase_file" | tr -d '[:space:]')
 # 읽어 번호가 클수록 한 번 읽는 값이 들어 토큰 수보다 빨리 늘었다(`git tag -l` + `x `×80000이 쓰기 없이 82초). 훅 시간 제한을 넘기면 판정을 피한다.
 # awk 판본은 토큰마다 꼬리와 머리를 자리 번호로 한 번에 벗기고, 토큰을 배열 번호로 읽는다 — 판정 규칙은 셸 판본과 같다. ps1 사본(Strip-Wrap ·
 # Test-GitWriteSegment)과 같은 규칙이다. 토큰 구분자는 공백 · 탭이다(세그먼트는 줄 하나라 줄바꿈이 없다 — bash가 단어를 가르는 글자).
+# 지연(M115): 토큰은 `split($0, R, " ")`로 가른다 — 정규식 `/[ \t]+/`로 가르면 BusyBox awk에서 토큰 수의 제곱으로 들었다(1MB 한 줄이 10분을 넘겼다).
+# " " 가르기는 C의 공백 글자(공백 · 탭 · 줄바꿈 · CR · VT · FF) 줄기에서 가르는데, 판정 앞 `tr`이 CR · VT · FF를 `\001` · `\002` · `\003`으로 바꿔 두고
+# 줄바꿈은 줄 끝이라 남는 구분자는 공백 · 탭뿐이다 — 토큰은 `/[ \t]+/`와 같다. 세 바이트는 판정이 따로 보지 않는 토큰 글자라 바꿔도 판정이 같다.
+# 같은 줄은 두 번 판정하지 않고(`seen`), 토큰의 테두리 벗기기는 판정이 그 토큰을 읽을 때만 한다(`strip` · `isgit` · `tagcls`의 첫 글자 빠른 길 —
+# 첫 글자 · 끝 글자가 테두리 · 옵션 · 리다이렉트 꼴이 아니면 벗겨도 같은 토큰이다). tag 인자의 갈래 셋은 한 배열 TF(쓰기 4 · 목록 2 · 위치 1의 합)에 쌓는다.
 #
 # 테두리(M114): 꼬리의 `)` `}` 백틱 `"`를 먼저 모두 벗기고, 남은 것의 머리에서 `(` `{` · PowerShell 묶음 머리 `@(` · 캐스트 `[형](`(첫 `](`까지)를
 # 되풀이해 벗긴다(M114 리뷰 라운드 6 권장 2 — `@(git push)` · `[void](git push)`). 명령 치환 · 프로세스 치환은 여기서가 아니라 아래 세그먼트 분리
@@ -114,6 +119,7 @@ phase=$(head -n 1 "$phase_file" | tr -d '[:space:]')
 judge_awk='
 function strip(t,    e, p, c, q, np, k, pos) {
     e = length(t)
+    if (!index("({@[", substr(t, 1, 1)) && !index(")}`\"", substr(t, e, 1))) return t
     while (e > 0 && index(")}`\"", substr(t, e, 1))) e--
     p = 1; np = -1; k = 0
     while (p <= e) {
@@ -128,9 +134,11 @@ function strip(t,    e, p, c, q, np, k, pos) {
     }
     return (p <= e) ? substr(t, p, e - p + 1) : ""
 }
-function isgit(t) { return t == "git" || t == "git.exe" || t ~ /[\/\\]git$/ || t ~ /[\/\\]git\.exe$/ }
+function isgit(t) { if (!index(t, "git")) return 0; return t == "git" || t == "git.exe" || t ~ /[\/\\]git$/ || t ~ /[\/\\]git\.exe$/ }
 function redir(t) { return t ~ /^(>|<|1>|2>|&>)/ }
-function tagcls(raw, t) {
+function tagcls(raw,    t) {
+    if (!index("-><12&({@[", substr(raw, 1, 1))) return "p"
+    t = strip(raw)
     if (t ~ /^-/ && raw !~ /^-/) return "p"
     if (redir(t) && !redir(raw)) return "p"
     if (redir(t)) return "r"
@@ -146,10 +154,10 @@ function segw(n,    k, i, sb, f, t, tf, a, b, p, j, c) {
     k = 0; tf = 0
     while (k < n) {
         k++
-        if (!isgit(S[k])) continue
+        if (!index(T[k], "git") || !isgit(strip(T[k]))) continue
         i = k; sb = ""; f = 0
         while (i < n) {
-            i++; t = S[i]
+            i++; t = strip(T[i])
             if (index(" -C -c --git-dir --work-tree --namespace --super-prefix --exec-path ", " " t " ")) { i++; continue }
             if (t ~ /^-/) continue
             sb = t; f = 1; break
@@ -160,33 +168,35 @@ function segw(n,    k, i, sb, f, t, tf, a, b, p, j, c) {
             if (i >= n) return 1
             i++
             if (T[i] ~ /^(\(|\{|@\(|\[)/) return 1
-            if (S[i] == "list" || S[i] == "show" || S[i] == "create") continue
+            t = strip(T[i])
+            if (t == "list" || t == "show" || t == "create") continue
             return 1
         }
         if (sb != "tag") continue
         if (!tf) {
             a = 0; b = 0; p = 0
             for (j = n; j > 0; j--) {
-                c = tagcls(T[j], S[j])
-                if (c == "r") { a = 0; b = 0; p = 0 }
+                c = tagcls(T[j])
+                if (c == "p") p = 1
+                else if (c == "r") { a = 0; b = 0; p = 0 }
                 else if (c == "w") a = 1
                 else if (c == "l") b = 1
-                else if (c == "p") p = 1
-                TW[j] = a; TL[j] = b; TP[j] = p
+                TF[j] = a * 4 + b * 2 + p
             }
             tf = 1
         }
         i++
         if (i > n) continue
-        if (TW[i]) return 1
-        if (TP[i] && !TL[i]) return 1
+        c = TF[i]
+        if (c >= 4) return 1
+        if (c == 1) return 1
     }
     return 0
 }
 {
-    if (!index($0, "git")) next
-    m = split($0, R, /[ \t]+/); n = 0
-    for (j = 1; j <= m; j++) if (R[j] != "") { n++; T[n] = R[j]; S[n] = strip(R[j]) }
+    if (!index($0, "git") || seen[$0]++) next
+    m = split($0, R, " "); n = 0
+    for (j = 1; j <= m; j++) if (R[j] != "") T[++n] = R[j]
     if (segw(n)) { print "W"; exit }
 }'
 
@@ -202,6 +212,13 @@ function segw(n,    k, i, sb, f, t, tf, a, b, p, j, c) {
 # 글자를 알아봐야 하므로 ASCII 밖 글자를 `_`로 뭉개던 판본(M114 리뷰 라운드 2 사소 2)을 바꿨다(M114 리뷰 라운드 5 권장 2). `\b` · `\f` ·
 # `\u00e9`를 공백으로 풀던 판본은 `git -c a=b\fc commit` · `git tag x\u00e9-l`을 잘못 읽었다(리뷰 라운드 4 차단 1 · 라운드 2 사소 2).
 # 키가 없거나 문자열이 닫히지 않으면 빈 값 — 아래 보수적 폴백 스캔으로 간다.
+# 지연(M115): 큰 문자열에 덧붙이지 않고, 큰 문자열을 글자마다 읽지 않는다 — `s = s …`는 mawk · BusyBox awk에서 매번 복사라 크기의 제곱이었고,
+# BusyBox awk의 `substr`은 부를 때마다 문자열 길이를 처음부터 세어 글자마다 부르면 크기의 제곱이었다. 줄이 하나면 그 줄이 곧 입력이고,
+# 여럿이면 줄을 반씩 나눠 잇는다(`jn` — 한 번에 잇는 길이가 매 층 입력 크기라 크기 × log 줄 수). 키는 같은 정규식의 가장 왼쪽 일치로 찾는다.
+# 값은 역슬래시로 갈라(`split`) 조각마다 푼다 — 조각 하나는 「이스케이프 한 글자 + 다음 역슬래시까지의 글자」이고, 닫는 따옴표는 조각 안에서
+# `index`로 찾는다. 글자 단위가 아니라 이스케이프 단위로 일하므로 이스케이프가 없는 긴 구간은 C 수준 연산 한 번이다. `\u`의 네 글자와
+# 서로게이트 짝의 여섯 글자는 조각 경계(역슬래시)를 넘어 읽을 수 있어 커서(`CK` 조각 · `CJ` 자리)로 읽는다(`take` — 한 번에 여섯 글자 이하).
+# 푼 조각은 배열 O에 모으고 닫는 따옴표를 만났을 때만 한꺼번에 낸다 — 닫히지 않으면 아무것도 내지 않아 빈 값이 그대로다.
 if [ "$use_jq" = 1 ]; then
     cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty')
 else
@@ -218,29 +235,49 @@ else
             if (v < 65536) return sprintf("%c%c%c", 224 + int(v / 4096), 128 + int(v / 64) % 64, 128 + v % 64)
             return sprintf("%c%c%c%c", 240 + int(v / 262144), 128 + int(v / 4096) % 64, 128 + int(v / 64) % 64, 128 + v % 64)
         }
-        { s = s (NR > 1 ? "\n" : "") $0 }
+        function jn(lo, hi,    mid) {
+            if (lo == hi) return L[lo]
+            mid = int((lo + hi) / 2)
+            return jn(lo, mid) "\n" jn(mid + 1, hi)
+        }
+        function take(cnt,    r, p, n, a) {
+            r = ""
+            while (cnt > 0) {
+                p = P[CK]; n = length(p)
+                if (CJ <= n) { a = n - CJ + 1; if (a > cnt) a = cnt; r = r substr(p, CJ, a); CJ += a; cnt -= a; continue }
+                if (CK >= M) break
+                r = r "\\"; CK++; CJ = 1; cnt--
+            }
+            return r
+        }
+        function rest(    t, q) {
+            t = (CJ == 1) ? P[CK] : substr(P[CK], CJ)
+            q = index(t, "\"")
+            if (q) { O[++on] = substr(t, 1, q - 1); for (q = 1; q <= on; q++) printf "%s", O[q]; exit }
+            O[++on] = t
+        }
+        BEGIN { E["n"] = "\n"; E["r"] = "\r"; E["t"] = "\t"; E["b"] = "\b"; E["f"] = "\f" }
+        { L[NR] = $0 }
         END {
+            if (NR == 0) exit
+            s = (NR == 1) ? L[1] : jn(1, NR)
             if (!match(s, /"command"[ \t\r\n]*:[ \t\r\n]*"/)) exit
-            i = RSTART + RLENGTH; n = length(s); out = ""
-            while (i <= n) {
-                c = substr(s, i, 1)
-                if (c == "\"") { printf "%s", out; exit }
-                if (c == "\\" && i < n) {
-                    i++; d = substr(s, i, 1)
-                    if (d == "n") c = "\n"
-                    else if (d == "r") c = "\r"
-                    else if (d == "t") c = "\t"
-                    else if (d == "b") c = "\b"
-                    else if (d == "f") c = "\f"
-                    else if (d == "u") {
-                        v = hex4(substr(s, i + 1, 4)); i += 4
-                        if (v >= 55296 && v < 56320 && substr(s, i + 1, 2) == "\\u" && (w = hex4(substr(s, i + 3, 4))) >= 56320 && w < 57344) {
-                            v = 65536 + (v - 55296) * 1024 + (w - 56320); i += 6
-                        } else if (v >= 55296 && v < 57344) v = 65533
-                        c = utf8(v)
-                    } else c = d
-                }
-                out = out c; i++
+            M = split(substr(s, RSTART + RLENGTH), P, "\\"); s = ""
+            on = 0; CK = 1; CJ = 1; rest()
+            while (1) {
+                if (CK >= M) exit
+                if (CK + 1 == M && P[M] == "") exit
+                CK++; p = P[CK]
+                if (p == "") { O[++on] = "\\"; CK++; CJ = 1; rest(); continue }
+                d = substr(p, 1, 1)
+                if (d != "u") { O[++on] = (d in E) ? E[d] : d; CJ = 2; rest(); continue }
+                CJ = 2; v = hex4(take(4))
+                if (v >= 55296 && v < 56320) {
+                    sk = CK; sj = CJ
+                    if (take(2) == "\\u" && (w = hex4(take(4))) >= 56320 && w < 57344) v = 65536 + (v - 55296) * 1024 + (w - 56320)
+                    else { CK = sk; CJ = sj; v = 65533 }
+                } else if (v >= 55296 && v < 57344) v = 65533
+                O[++on] = utf8(v); rest()
             }
         }')
 fi
@@ -262,55 +299,128 @@ if [ -n "$cmd" ]; then
     # 괄호 짝은 치환 안에서만 세고, 치환 안의 `$` `<` `>`는 닫는 괄호가 아니다(리뷰 라운드 3 차단 3 — 닫기 갈래로 떨어져 치환을 일찍 닫았다).
     # 따옴표는 보지 않는다 — 그래서 끝에 원문(줄마다)과 줄로 가르지 않은 원문을 함께 낸다. ps1 사본의 Split-Subst와 같은 규칙이다.
     # 갈라 낸 세그먼트는 위 `judge_awk`가 한 번에 판정한다(M114 재작업 10). 그 앞에서 CR을 `\001`로 바꾼다 — 세그먼트 끝에 온 CR을 Git Bash의 gawk가
-    # 텍스트 모드로 읽으며 지우면 CR이 토큰 글자라는 위 규칙이 깨진다. 판정은 CR을 따로 보지 않으므로 두 글자는 판정에서 같다.
+    # 텍스트 모드로 읽으며 지우면 CR이 토큰 글자라는 위 규칙이 깨진다. 판정은 CR을 따로 보지 않으므로 두 글자는 판정에서 같다. VT · FF도 같은 까닭으로
+    # `\002` · `\003`으로 바꾼다(M115 — 판정 awk의 " " 가르기가 그 글자에서 가르지 않게).
+    # 지연(M115): 명령을 한 문자열로 잇지 않는다 — 위 추출 awk와 같은 까닭이다(이어 붙이기는 mawk · BusyBox awk에서 매번 복사,
+    # BusyBox awk의 `substr`은 부를 때마다 길이를 센다). 줄(레코드)은 배열 L에 두고, 빠른 길과 글자 길로 가른다.
+    #   빠른 길 — 어느 줄에도 치환 · 괄호 글자(`$` `<` `>` 백틱 `(` `)`), CR · VT · FF, 유니코드 공백의 첫 바이트(`\302` `\341` `\342` `\343`)가 없고
+    #   마지막이 아닌 줄이 역슬래시로 끝나지 않으면, 치환 걷기는 원문 한 줄을 내고 덧읽기 넷(줄 잇기 · PowerShell 낱말 규칙 · CR 지우기 · 그 줄 잇기)은
+    #   원문과 같아 다시 훑지 않는다. 그래서 내는 것은 원문 · 원문 · 줄바꿈을 공백으로 바꾼 원문 세 줄이고, 줄마다 `printf`로 낸다(검사도 줄마다 C 수준 연산).
+    #   글자 길 — 그 밖이면 줄을 글자 배열 S로 옮겨(`split(…, "")`) 글자를 배열 번호로 읽는다. 덧읽기도 배열에서 배열로 만들고, 바꾼 자리가
+    #   있었는지를 표지로 들어 「바뀐 문자열만 다시 훑는다」를 문자열 비교 없이 지킨다. 치환 걷기의 버퍼는 원본 배열의 구간 목록으로 들고
+    #   낼 때 그 구간을 길이 512 이하 조각으로 낸다.
+    # 두 길 모두 내는 줄의 집합과 차례(바이트까지)는 문자열로 짜던 판본과 같다.
+    # 셸 빠른 길(M115): 명령에 위 글자와 역슬래시가 하나도 없으면(`tr -cd`로 센다 — Git Bash의 grep은 CR을 먼저 떼어 쓰지 않는다) awk를 부르지 않고
+    # 같은 세 줄을 `printf`와 `tr`로 낸다. 줄이 많은 명령에서 awk가 줄마다 드는 비용(BusyBox awk에서 줄 26만 개에 13초)을 피한다.
+    # 역슬래시가 있으면 awk로 간다 — awk의 빠른 길은 마지막이 아닌 줄 끝의 역슬래시만 보므로 그 밖의 역슬래시는 거기서 받는다.
+    special=$(printf '%s' "$cmd" | LC_ALL=C tr -cd '$<>`()\\\r\013\014\302\341\342\343')
+    if [ -z "$special" ]; then
+    verdict=$( { printf '%s\n%s\n' "$cmd" "$cmd"; printf '%s' "$cmd" | tr '\n' ' '; printf '\n'; } |
+        tr '&|;\r\013\014' '\n\n\n\001\002\003' | LC_ALL=C awk "$judge_awk")
+    else
     verdict=$(printf '%s' "$cmd" | LC_ALL=C awk '
-        function rep(s, re, by,    A, n, k, r) {
-            n = split(s, A, re); r = A[1]
-            for (k = 2; k <= n; k++) r = r by A[k]
-            return r
-        }
-        function prep(s,    L, m, k, r, cont, e, b) {
-            m = split(s, L, "\n"); r = ""; cont = 0
-            for (k = 1; k <= m; k++) {
-                e = length(L[k]); b = 0
-                while (b < e && substr(L[k], e - b, 1) == "\\") b++
-                r = r ((k > 1 && !cont) ? "\n" : "") ((b % 2 && k < m) ? substr(L[k], 1, e - 1) : L[k])
-                cont = b % 2
+        function emit(A, a, b, sp,    k, o, ol, c) {
+            o = ""; ol = 0
+            for (k = a; k <= b; k++) {
+                c = A[k]; if (sp && c == "\n") c = " "
+                o = o c
+                if (++ol >= 512) { printf "%s", o; o = ""; ol = 0 }
             }
-            return r
+            if (ol) printf "%s", o
         }
-        function scan(s,    n, d, i, c, st, t, buf, bt, par) {
-            n = length(s); d = 0; buf[0] = ""; st = 1
+        function seg(id, a, b) { if (b >= a) { NS[id]++; SA[id, NS[id]] = a; SB[id, NS[id]] = b } }
+        function lit(id) { NS[id]++; SA[id, NS[id]] = 0 }
+        function pbuf(A, id,    j) {
+            for (j = 1; j <= NS[id]; j++) { if (SA[id, j]) emit(A, SA[id, j], SB[id, j], 0); else printf "%s", "_S_" }
+            printf "\n"
+        }
+        function prep(A, n, B,    a, z, b, k, nb, cont, hi) {
+            nb = 0; PCHG = 0; cont = 0
+            if (n == 0) return 0
+            for (a = 1; ; a = z + 1) {
+                z = a; while (z <= n && A[z] != "\n") z++
+                b = 0; while (b < z - a && A[z - 1 - b] == "\\") b++
+                if (a > 1 && !cont) B[++nb] = "\n"
+                hi = z - 1
+                if (b % 2 && z <= n) { hi = z - 2; PCHG = 1 }
+                for (k = a; k <= hi; k++) B[++nb] = A[k]
+                cont = b % 2
+                if (z > n) break
+            }
+            return nb
+        }
+        function psform(A, n, B,    k, nq, nb, c, T) {
+            nq = 0; QCHG = 0
+            for (k = 1; k <= n; k++) { c = A[k]; if (c == "\r") { c = "\n"; QCHG = 1 }; T[++nq] = c }
+            T[nq + 1] = ""; nb = 0; k = 1
+            while (k <= nq) {
+                if (T[k] == "`" && T[k + 1] == "\n") { QCHG = 1; k += 2; continue }
+                B[++nb] = T[k]; k++
+            }
+            n = nb; nb = 0; k = 1
+            while (k <= n) {
+                c = B[k]
+                if (c == "\013" || c == "\014") { B[++nb] = " "; QCHG = 1; k++; continue }
+                if (c == "\302" && (B[k + 1] == "\205" || B[k + 1] == "\240")) { B[++nb] = " "; QCHG = 1; k += 2; continue }
+                if (c == "\341" && B[k + 1] == "\232" && B[k + 2] == "\200") { B[++nb] = " "; QCHG = 1; k += 3; continue }
+                if (c == "\343" && B[k + 1] == "\200" && B[k + 2] == "\200") { B[++nb] = " "; QCHG = 1; k += 3; continue }
+                if (c == "\342" && B[k + 1] == "\201" && B[k + 2] == "\237") { B[++nb] = " "; QCHG = 1; k += 3; continue }
+                if (c == "\342" && B[k + 1] == "\200" && index("\200\201\202\203\204\205\206\207\210\211\212\250\251\257", B[k + 2]) && B[k + 2] != "") { B[++nb] = " "; QCHG = 1; k += 3; continue }
+                B[++nb] = c; k++
+            }
+            return nb
+        }
+        function scan(A, n,    d, i, c, st, bt, par, bid) {
+            d = 0; st = 1; bid[0] = ++NB
             for (i = 1; i <= n; i++) {
-                c = substr(s, i, 1)
+                c = A[i]
                 if (c != "$" && c != "<" && c != ">" && c != "`" && c != "(" && c != ")") continue
-                if ((c == "$" || c == "<" || c == ">") && substr(s, i + 1, 1) == "(") {
-                    buf[d] = buf[d] substr(s, st, i - st) "_S_"; d++; buf[d] = ""; bt[d] = 0; par[d] = 0; i++; st = i + 1; continue
+                if ((c == "$" || c == "<" || c == ">") && i < n && A[i + 1] == "(") {
+                    seg(bid[d], st, i - 1); lit(bid[d]); d++; bid[d] = ++NB; bt[d] = 0; par[d] = 0; i++; st = i + 1; continue
                 }
                 if (c == "`") {
-                    buf[d] = buf[d] substr(s, st, i - st); st = i + 1
-                    if (d > 0 && bt[d]) { print buf[d]; d--; continue }
-                    buf[d] = buf[d] "_S_"; d++; buf[d] = ""; bt[d] = 1; continue
+                    seg(bid[d], st, i - 1); st = i + 1
+                    if (d > 0 && bt[d]) { pbuf(A, bid[d]); d--; continue }
+                    lit(bid[d]); d++; bid[d] = ++NB; bt[d] = 1; continue
                 }
                 if (d == 0 || bt[d] || c == "$" || c == "<" || c == ">") continue
                 if (c == "(") par[d]++
                 else if (par[d] > 0) par[d]--
-                else { buf[d] = buf[d] substr(s, st, i - st); st = i + 1; print buf[d]; d-- }
+                else { seg(bid[d], st, i - 1); st = i + 1; pbuf(A, bid[d]); d-- }
             }
-            buf[d] = buf[d] substr(s, st)
-            while (d > 0) { print buf[d]; d-- }
-            print buf[0]
-            print s
-            print rep(s, "\n", " ")
+            seg(bid[d], st, n)
+            while (d > 0) { pbuf(A, bid[d]); d-- }
+            pbuf(A, bid[0])
+            emit(A, 1, n, 0); printf "\n"
+            emit(A, 1, n, 1); printf "\n"
         }
-        { s = s (NR > 1 ? "\n" : "") $0 }
+        { L[NR] = $0 }
         END {
-            scan(s); t = prep(s); if (t != s) scan(t)
-            ps = rep(rep(s, "\r", "\n"), "`\n", "")
-            ps = rep(ps, "\013|\014|\302\205|\302\240|\341\232\200|\342\200\200|\342\200\201|\342\200\202|\342\200\203|\342\200\204|\342\200\205|\342\200\206|\342\200\207|\342\200\210|\342\200\211|\342\200\212|\342\200\250|\342\200\251|\342\200\257|\342\201\237|\343\200\200", " ")
-            if (ps != s) scan(ps)
-            if (index(s, "\r")) { s = rep(s, "\r", ""); scan(s); t = prep(s); if (t != s) scan(t) }
-        }' | tr '&|;\r' '\n\n\n\001' | LC_ALL=C awk "$judge_awk")
+            for (k = 1; k <= NR; k++) {
+                r = L[k]
+                if (match(r, "[$<>`()\r\013\014]") || index(r, "\302") || index(r, "\341") || index(r, "\342") || index(r, "\343")) break
+                if (k < NR && substr(r, length(r), 1) == "\\") break
+            }
+            if (k > NR) {
+                for (j = 1; j <= 3; j++) {
+                    for (k = 1; k <= NR; k++) printf "%s%s", L[k], (k < NR ? (j < 3 ? "\n" : " ") : "")
+                    printf "\n"
+                }
+                exit
+            }
+            n = 0
+            for (k = 1; k <= NR; k++) {
+                if (k > 1) S[++n] = "\n"
+                m = split(L[k], C, ""); for (j = 1; j <= m; j++) { S[++n] = C[j]; if (C[j] == "\r") cr = 1 }
+            }
+            scan(S, n); np = prep(S, n, P); if (PCHG) scan(P, np)
+            nq = psform(S, n, Q); if (QCHG) scan(Q, nq)
+            if (cr) {
+                nx = 0; for (k = 1; k <= n; k++) if (S[k] != "\r") X[++nx] = S[k]
+                scan(X, nx); ny = prep(X, nx, Y); if (PCHG) scan(Y, ny)
+            }
+        }' | tr '&|;\r\013\014' '\n\n\n\001\002\003' | LC_ALL=C awk "$judge_awk")
+    fi
     if [ "$verdict" = W ]; then
         echo "$block_msg" >&2
         exit 2

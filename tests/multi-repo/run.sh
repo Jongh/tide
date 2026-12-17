@@ -236,6 +236,24 @@ chk2 "A(impl) 옵션 값 안 치환 --format=\$(git stash) 차단" "$SBX" "$A" '
 chk2 "A(impl) 큰따옴표 안 치환 \"\$(git stash)\" 차단" "$SBX" "$A" 'echo \"$(git stash)\"'              2
 chk2 "A(impl) 프로세스 치환 <(git stash) 차단"          "$SBX" "$A" 'cat <(git stash)'                       2
 chk2 "A(impl) 유니코드 이스케이프 줄바꿈 뒤 stash 차단" "$SBX" "$A" 'git status\u000agit stash'              2
+# (M115) 닫히지 않은 JSON 문자열은 빈 값이어야 한다 — 폴백 추출은 이스케이프 단위로 조각을 모아 닫는 따옴표를 만났을 때만 낸다.
+# 조각을 미리 냈다면 `--grep=push`가 옵션 값으로 읽혀 통과했을 것이고, 빈 값이면 원문 폴백 스캔이 막는다.
+# chk2raw는 원시 입력을 chk2처럼 기본 경로와 TIDE_GUARD_EXTRACT=sed로 두 번 먹인다(M115 리뷰 차단 3 — `chk … raw`는 손잡이를 주지 않아,
+# jq가 있는 셸에서는 jq가 닫히지 않은 JSON에서 실패해 원문 스캔만으로 2가 나 폴백 추출의 회귀를 보지 못했다). 케이스 수는 하나다.
+chk2raw() {
+    _desc="$1"; _cpd="$2"; _raw="$3"; _want="$4"
+    printf '%s' "$_raw" > "$SBX/in.json"
+    CLAUDE_PROJECT_DIR="$_cpd" sh "$GUARD" < "$SBX/in.json" >/dev/null 2>&1
+    _g1=$?
+    CLAUDE_PROJECT_DIR="$_cpd" TIDE_GUARD_EXTRACT=sed sh "$GUARD" < "$SBX/in.json" >/dev/null 2>&1
+    _g2=$?
+    if [ "$_g1" = "$_want" ] && [ "$_g2" = "$_want" ]; then
+        pass=$((pass + 1)); printf 'PASS  %-58s (exit %s/%s)\n' "$_desc" "$_g1" "$_g2"
+    else
+        fail=$((fail + 1)); printf 'FAIL  %-58s (got %s/%s, want %s)\n' "$_desc" "$_g1" "$_g2" "$_want"
+    fi
+}
+chk2raw "A(impl) 닫히지 않은 JSON 문자열(이스케이프 포함) 원문 폴백 차단" "$A" "{\"cwd\":\"$A\",\"tool_input\":{\"command\":\"git log --grep=push\\n" 2
 chk2 "A(impl) 대입 접두 치환 읽기 x=\$(git status) 통과 (음성 통제)" "$SBX" "$A" 'x=$(git status)'          0
 # (M114 리뷰 라운드 1 차단 1 · 재작업 2) 치환을 바깥 명령에서 자리표시로 걷어 낸다 — 서브커맨드 앞 옵션 값에 놓인 치환이
 # 바깥 git의 서브커맨드를 가리지 않고(v2.75.0이 막던 꼴), `)` 뒤에 글자가 붙은 치환 안의 git도 보인다. 줄 잇기 · `\git`도 같이 닫는다.
