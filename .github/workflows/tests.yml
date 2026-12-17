@@ -122,6 +122,20 @@ jobs:
           echo "discovered $found harnesses"
           if [ -n "$failed" ]; then echo "FAILED:$failed"; exit 1; fi
           echo "all $found harnesses passed"
+      # M115: guard latency on the macOS (BWK) awk -- a MEASUREMENT, not a harness. Times are only logged (no
+      # pass/fail on seconds: they differ per runner); the step fails only when a cell's exit code is not the
+      # expected one (the driver marks such a line with "(want N)"). Sizes stop at 512KB to bound CI time.
+      # The values are read from this log by review/release (tests/guard-latency/README.md).
+      - name: guard latency on the macOS awk (measurement only)
+        if: matrix.os == 'macos-latest'
+        timeout-minutes: 30
+        shell: bash
+        run: |
+          out=$(sh tests/guard-latency/measure.sh hooks/tide-guard.sh "" "65536 131072 262144 524288")
+          echo "$out"
+          cells=$(printf '%s\n' "$out" | grep -c '|' || true)
+          if [ "$cells" != 24 ]; then echo "expected 24 cells (6 forms x 4 sizes), got $cells"; exit 1; fi
+          if printf '%s\n' "$out" | grep -q 'want'; then echo "a cell's exit code differs from the expected one"; exit 1; fi
 
   # Cross-check the two jobs' harness sets. A harness with only one of the two runners is invisible
   # to the OTHER job, which stays green while never running it -- the `vacuous-pass` class. This job

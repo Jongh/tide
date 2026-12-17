@@ -330,6 +330,9 @@ try {
     Check "A(impl) substitution inside double quotes blocked" $sbx $A 'echo "$(git stash)"' 2
     Check "A(impl) process substitution <(git stash) blocked" $sbx $A 'cat <(git stash)' 2
     Check "A(impl) unicode-escaped newline then stash blocked" $sbx $null ('{"cwd":' + (ConvertTo-Json $A -Compress) + ',"tool_input":{"command":"git status\u000agit stash"}}') 2 'raw'
+    # (M115) an unclosed JSON string must extract to nothing -- the fallback decoder emits only after the closing quote. Had it
+    # emitted early, `--grep=push` would read as an option value and pass; empty falls back to the raw scan, which blocks.
+    Check "A(impl) unclosed JSON string with an escape falls back to the raw scan" $A $null ('{"cwd":' + (ConvertTo-Json $A -Compress) + ',"tool_input":{"command":"git log --grep=push\n') 2 'raw'
     Check "A(impl) assignment-prefixed read x=`$(git status) allowed (negative control)" $sbx $A 'x=$(git status)' 0
     # (M114 review round 1 blocker 1, rework 2) substitutions are lifted out of the outer command into a placeholder --
     # a substitution in an option value before the subcommand keeps the outer git's subcommand (v2.75.0 blocked these),
