@@ -674,6 +674,12 @@ X|X38|dup|CONV_TRK|tracker-intake-alerts:|본 검사 - 유입 알림 이름이 �
 X|X39|def|CONV_TRK|tracker-intake-alerts:|본 검사 - 유입 알림 이름마다 정의 항목이 정확히 하나
 X|X40|orphan|CONV_TRK|tracker-intake-alerts:|본 검사 - 유입 알림 정의 항목마다 선언된 이름이 있다(고아 정의 0)
 X|X41|order|CONV_TRK|tracker-intake-alerts:|본 검사 - 유입 알림 정의 항목의 순서가 선언의 이름 순서와 같다
+X|X55|count|CONV_TRK|plan-input-sources:|plan-input-sources 선언 줄 정확히 1개
+X|X56|seps|CONV_TRK|plan-input-sources:|plan-input-sources 선언 줄 꼬리에 금지 구분자 0건
+X|X57|count|CONV_TRK|plan-input-switches:|plan-input-switches 선언 줄 정확히 1개
+X|X58|seps|CONV_TRK|plan-input-switches:|plan-input-switches 선언 줄 꼬리에 금지 구분자 0건
+X|X59|count|CONV_TRK|plan-input-sections:|plan-input-sections 선언 줄 정확히 1개
+X|X60|seps|CONV_TRK|plan-input-sections:|plan-input-sections 선언 줄 꼬리에 금지 구분자 0건
 -|-|cover|CONV|status-items:|N1
 -|-|cover|CONV|autonomy-level:|N2
 -|-|cover|CONV|autonomy-default:|N10
@@ -1444,6 +1450,21 @@ fi
 README="$ROOT/README.md"
 CONV="$ROOT/docs/conventions.md"
 CONV_TRK="$ROOT/docs/conventions-tracker.md"   # (M97) 규약 **조각** - 트래커 계약. 등록표 행의 규약 파일 칸 `CONV_TRK`가 가리킨다
+# --- 계획 입력 루트 (M116) ------------------------------------------------
+# 이 저장소의 계획(마일스톤 · 에픽)을 읽는 자리는 모두 `PLAN_DIR`(그 아래 `milestones/` · `epics/`)을 거친다 — 규칙은 조각의
+# "하니스 계획 입력" 절이고 코드는 `tests/lib/plan-input.sh`다. 연결 설정이 로컬이면 `$ROOT/docs` 그대로라 판정이 바이트 단위로 같고,
+# 스냅숏이면 트래커에서 받아 렌더한 문서를 로컬 이력과 합친 임시 트리다. 받지 못하면 빈 디렉터리이고 `X61`이 붉다(Part X를 뺀 부분 실행의 경계는 조각의 「실패」 항목).
+# 스위치(녹화 · 강제)의 환경 변수 이름은 `plan-input-switches:`의 첫째 · 둘째 토큰 값이다 — 이름을 러너에 적지 않는다.
+. "$ROOT/tests/lib/plan-input.sh"
+PI_SW=$(pi_decl "$CONV_TRK" 'plan-input-switches:')
+PI_ENV1=$(printf '%s\n' "$PI_SW" | LC_ALL=C awk '{ v = $1; sub(/^[^=]*=/, "", v); if (v ~ /^[A-Za-z_][A-Za-z0-9_]*$/) print v }')
+PI_ENV2=$(printf '%s\n' "$PI_SW" | LC_ALL=C awk '{ v = $2; sub(/^[^=]*=/, "", v); if (v ~ /^[A-Za-z_][A-Za-z0-9_]*$/) print v }')
+PI_REC=''; PI_FORCE=''
+[ -n "$PI_ENV1" ] && eval "PI_REC=\${$PI_ENV1:-}"
+[ -n "$PI_ENV2" ] && eval "PI_FORCE=\${$PI_ENV2:-}"
+pi_resolve "$ROOT" "$SBX/plan-input" "$ROOT/docs" "$PI_REC" "$PI_FORCE"
+PLAN_DIR=$PI_DIR; PLAN_SRC=$PI_SRC; PLAN_ERR=$PI_ERR
+printf '# plan input: %s%s\n' "${PLAN_SRC:--}" "${PLAN_ERR:+ FAILED ($PLAN_ERR)}"
 CANON_CMD="$ROOT/docs/commands.md"        # 새 캐노니컬 커맨드 카탈로그(단일 원본)
 if part_on B; then
 SITE_CMD="$ROOT/site/docs/commands.md"    # 사이트 셸(스니펫 인클루드)
@@ -4082,11 +4103,12 @@ EPIC_MEMBER_MARK=$(markers_of 'epic-members:' | head -1)
 EPIC_SINCE=$(epic_since_of)
 NEPICSTAT=$(printf '%s\n' "$EPIC_STATUSES" | grep -c .)
 fi
-epic_list_into() { # <에픽목록 경로> <마일스톤목록 경로> <트리 루트>
+epic_list_into() { # <에픽목록 경로> <마일스톤목록 경로> <계획 디렉터리 — `epics/` · `milestones/`를 든 곳>
+    # (M116) 셋째 인자는 트리 루트가 아니라 계획 디렉터리다 — 실제 트리는 계획 입력 루트(`PLAN_DIR`)를, 픽스처는 그 사본의 `docs`를 준다.
     : > "$1"
-    [ -d "$3/docs/epics" ] && ls "$3"/docs/epics/E*.md 2>/dev/null > "$1"
+    [ -d "$3/epics" ] && ls "$3"/epics/E*.md 2>/dev/null > "$1"
     : > "$2"
-    ls "$3"/docs/milestones/M*.md 2>/dev/null > "$2"
+    ls "$3"/milestones/M*.md 2>/dev/null > "$2"
     return 0
 }
 # 한 번 도는 awk가 **양쪽을 함께** 읽어 판정한다(줄마다 프로세스를 띄우지 않는다 — M50 비용 규율).
@@ -4161,7 +4183,7 @@ epic_scan() { # <에픽목록> <마일스톤목록>
     }' < /dev/null
 }
 if part_on M; then
-epic_list_into "$SBX/epics.txt" "$SBX/msdocs.txt" "$ROOT"
+epic_list_into "$SBX/epics.txt" "$SBX/msdocs.txt" "$PLAN_DIR"
 NMSDOC=$(grep -c . "$SBX/msdocs.txt")
 epic_scan "$SBX/epics.txt" "$SBX/msdocs.txt" > "$SBX/epicscan.txt"
 NEPICOPEN=$(grep -c '^OPEN [1-9]' "$SBX/epicscan.txt")
@@ -4234,7 +4256,7 @@ epic_fixture() { # <모드> → 사본 트리 경로. 모드: dangling | oneway 
     printf '%s' "$_d"
 }
 epic_bad_in() { # <사본 트리> → 그 트리에서 **실제 판정**이 낸 BAD 수
-    epic_list_into "$SBX/fx-epics.txt" "$SBX/fx-ms.txt" "$1"
+    epic_list_into "$SBX/fx-epics.txt" "$SBX/fx-ms.txt" "$1/docs"
     epic_scan "$SBX/fx-epics.txt" "$SBX/fx-ms.txt" | grep -c '^BAD '
 }
 if part_on M; then
@@ -5018,7 +5040,7 @@ retro_pairs() { # <retro 경로> → 마커 창 안 데이터 행의 "<행 키> 
     ' "$1"
 }
 retro_keys() { retro_pairs "$1" | LC_ALL=C awk '{ print $1 }'; }
-MDIR="$ROOT/docs/milestones"
+MDIR="$PLAN_DIR/milestones"   # (M116) 계획 입력 루트를 거친다 — 실제 트리의 계획을 읽는 자리는 모두 이 변수 또는 `PLAN_DIR`이다
 mst_max() { # [마일스톤 디렉터리] → 마일스톤 문서의 최대 번호(없으면 빈 출력)
     # 번호는 **문자열 그대로** 낸다(`base_ver`가 그 문자열로 문서 경로를 만든다 — ps1 사본과 같은 형태).
     LC_ALL=C ls "${1:-$MDIR}" 2>/dev/null |
@@ -5061,7 +5083,7 @@ mst_claim_lines() { # <마일스톤 문서> → 그 문서의 `- retro-rows:` �
 }
 mst_claim_dup() { # → `- retro-rows:` 줄이 **둘 이상**인 마일스톤 문서의 수
     _md=0
-    for _mf in "$ROOT"/docs/milestones/M*.md; do
+    for _mf in "$MDIR"/M*.md; do
         [ -f "$_mf" ] || continue
         [ "$(mst_claim_lines "$_mf")" -gt 1 ] && _md=$((_md + 1))
     done
@@ -5069,7 +5091,7 @@ mst_claim_dup() { # → `- retro-rows:` 줄이 **둘 이상**인 마일스톤 �
 }
 mst_claim_empty() { # → `- retro-rows:` 줄이 있는데 **값이 빈** 문서의 수(규약이 빈 값을 금지한다)
     _me=0
-    for _mf in "$ROOT"/docs/milestones/M*.md; do
+    for _mf in "$MDIR"/M*.md; do
         [ -f "$_mf" ] || continue
         # 공백·탭·CR을 양끝에서 벗긴다 — ps1 사본의 `Trim(' ', TAB, CR)`과 같은 집합이다(라운드 1 사소 5).
         _mv=$(LC_ALL=C awk '/^- retro-rows:/ { sub(/^- retro-rows:/, ""); gsub(/^[ \t\r]+|[ \t\r]+$/, ""); print; exit }' "$_mf")
@@ -5898,7 +5920,7 @@ crit_rows() { # <impl 보고서 경로> → 대조표의 `번호|판정`(정규�
     ' "$1"
 }
 crit_targets() { # <시작 번호> → 대상 마일스톤 번호(그 번호 이상 + impl 보고서 실재)
-    for _cm0 in "$ROOT"/docs/milestones/M*.md; do
+    for _cm0 in "$MDIR"/M*.md; do
         _cn=$(basename "$_cm0" .md | sed 's/^M//')
         [ "$_cn" -ge "$1" ] || continue
         [ -f "$ROOT/docs/reports/M$_cn-impl.md" ] || continue
@@ -5914,7 +5936,7 @@ crit_mismatch() { # <시작 번호> [사본 경로] → 번호 집합이 어긋�
     _cmm=0
     for _cn in $(crit_targets "$1"); do
         _crep=$(crit_rep "$_cn" "${2-}")
-        _cwant=$(crit_nums "$ROOT/docs/milestones/M$_cn.md" | LC_ALL=C sort -n | tr '\n' ' ')
+        _cwant=$(crit_nums "$MDIR/M$_cn.md" | LC_ALL=C sort -n | tr '\n' ' ')
         _chave=$(crit_rows "$_crep" | cut -d'|' -f1 | LC_ALL=C sort -n | tr '\n' ' ')
         [ "$_cwant" = "$_chave" ] || _cmm=$((_cmm + 1))
     done
@@ -5937,7 +5959,7 @@ crit_bad() { # [사본 경로] → 선언 집합 밖 판정 값의 수 (**빈 �
 crit_seen() { # <시작 번호> → 대상 마일스톤의 기준 번호 총수 (추출 positive-control용)
     _cs=0
     for _cn in $(crit_targets "$1"); do
-        _cs=$((_cs + $(crit_nums "$ROOT/docs/milestones/M$_cn.md" | grep -c .)))
+        _cs=$((_cs + $(crit_nums "$MDIR/M$_cn.md" | grep -c .)))
     done
     echo "$_cs"
 }
@@ -5977,7 +5999,7 @@ crit_eol() { # <줄끝> → 대상 마일스톤 문서를 그 줄끝으로 다�
         s = $0
         if (length(s) > 0 && substr(s, length(s), 1) == cr) s = substr(s, 1, length(s) - 1)
         print s eol
-    }' "$ROOT/docs/milestones/M$CRITN.md" > "$_cef"
+    }' "$MDIR/M$CRITN.md" > "$_cef"
     printf '%s' "$_cef"
 }
 crit_eol_same() { # → LF·CRLF 픽스처에서 **같은 번호**가 나오면 ok (추출이 비면 no — 공허 통과 차단)
@@ -6822,7 +6844,7 @@ IMPL_TPL="$ROOT/skills/impl/template.md"
 mo_name() { decl_tail "$CONV" "$MO_KEY" | LC_ALL=C awk '{ print $1; exit }'; }
 # `criteria-since` 이상인데 impl 보고서가 없어 대조에서 빠진 마일스톤 번호(한 줄씩).
 skipped_ms() { # [추가 마일스톤 번호] → 제외된 번호
-    for _sm0 in "$ROOT"/docs/milestones/M*.md; do
+    for _sm0 in "$MDIR"/M*.md; do
         _sn=$(basename "$_sm0" .md | sed 's/^M//')
         [ "$_sn" -ge "$CRITN" ] || continue
         [ -f "$ROOT/docs/reports/M$_sn-impl.md" ] || echo "$_sn"
@@ -6886,7 +6908,7 @@ rv_col() { # <토큰> → 선언된 열 순서에서 그 열의 1-기반 위치 
     printf '%s\n' "$RVCOL" | LC_ALL=C awk -v t="$1" '{ for (i = 1; i <= NF; i++) if ($i == t) { print i; exit } ; print 0; exit }'
 }
 rv_targets() { # <시작 번호> → 대상 마일스톤 번호 (그 번호 이상 + impl 보고서 실재)
-    for _rm0 in "$ROOT"/docs/milestones/M*.md; do
+    for _rm0 in "$MDIR"/M*.md; do
         # (M93-T04) 파일마다 프로세스 둘(`basename` · `sed`)을 띄우던 자리를 매개변수 확장으로 바꿨다 — `…/M{N}.md`에서 같은 문자열을 낸다.
         _rn0=${_rm0##*/}; _rn0=${_rn0%.md}; _rn0=${_rn0#M}
         [ "$_rn0" -ge "$1" ] || continue
@@ -8898,6 +8920,151 @@ _fkitr=$(dn_names "$TIT_KEY" "$CONV_TRK" | LC_ALL=C grep '^rd-intake-' | tail -1
 _fkwnx=$(dn_names "$WRR_KEY" "$CONV_TRK" | LC_ALL=C awk '{ i = index($0, "="); if (i > 1 && substr($0, i + 1) != "intake") { print substr($0, 1, i - 1); exit } }')
 chk "X53: 통제 - tracker-intake-items의 마지막 rd-intake- 읽기를 지운 조각 사본에서 X52가 하나 는다" "$(( $(fk_items_scope "$(fk_rename "$TIT_KEY" "$_fkitr" '')") - $(fk_items_scope) ))" "1"
 chk "X54: 통제 - tracker-intake-items 끝에 범위 intake 밖의 쓰기 항목 하나를 더한 조각 사본에서 X52가 하나 는다" "$(( $(fk_items_scope "$(fk_rename "$TIT_KEY" "$_fkitl" "$_fkitl $_fkwnx")") - $(fk_items_scope) ))" "1"
+fi
+
+# --- (M116) 계획 입력 루트 — 녹화 스냅숏의 같음 · 교란 · 읽는 자리 하나 -------------------------------
+# 규칙은 조각(`docs/conventions-tracker.md`)의 "하니스 계획 입력" 절, 코드는 `tests/lib/plan-input.sh`다. 실행 머리의 해석(`PLAN_DIR`)은
+# 조각 경로가 정해지는 자리에 있고 여기서는 그 결과와 녹화 원천의 갈래를 묻는다. 헬퍼는 파트 가드 밖에 둔다(`rf-60`).
+# 정적 녹화는 `tests/discover/fixtures/snapshot/`이고(꼴은 그 README), 「같음」의 녹화는 이 저장소의 열린 계획(최대 번호 마일스톤 ·
+# 열린 에픽)에서 실행마다 합성한다 — 고정 녹화로 두면 그 문서를 고칠 때마다 붉어진다.
+PI_FX="$ROOT/tests/discover/fixtures/snapshot"
+PI_RECNAME=$(pi_decl "$CONV_TRK" 'plan-input-switches:' | LC_ALL=C awk '{ t = $1; sub(/=.*/, "", t); print t }')
+PI_SNAPWORD=$(pi_decl "$CONV_TRK" 'plan-input-sources:' | LC_ALL=C awk '{ t = $2; sub(/=.*/, "", t); print t }')
+# 실제 트리의 계획 경로를 직접 읽는 줄의 꼴 — 루트 변수(대소문자 무시 · ps1 변수는 대소문자를 가리지 않는다) 뒤 다섯 글자 안에
+# `docs/milestones` · `docs/epics`가 온다. 계획 입력 lib 한 쌍만 그 자리를 갖는다.
+PI_DIRECT_RE='[Rr][Oo][Oo][Tt][ "'"'"'(}/]{0,5}docs[/\\](milestones|epics)'
+PI_SYNTH_AWK='
+function rep(s, a, b,   n, p, i, o) { n = split(s, p, a); o = p[1]; for (i = 2; i <= n; i++) o = o b p[i]; return o }
+function esc(s) { s = rep(s, "\\", "\\\\"); s = rep(s, "\"", "\\\""); s = rep(s, "\t", "\\t"); s = rep(s, "<", "\\u003c"); s = rep(s, ">", "\\u003e"); s = rep(s, "&", "\\u0026"); return s }
+{ sub(/\r$/, "") }
+NR == 1 { title = $0; sub(/^# /, "", title); next }
+{
+    if (index($0, "## ") == 1) sec = $0
+    else if (TASKS != "" && sec == TASKS && index($0, "- ") == 1) $0 = "- [ ] " substr($0, 3)
+    if ($0 ~ /^<!-- tracker: #[0-9]+ -->$/) next
+    L[++n] = $0
+}
+END {
+    a = 1; while (a <= n && L[a] == "") a++
+    b = n; while (b >= a && L[b] == "") b--
+    body = ""
+    for (i = a; i <= b; i++) body = body (i > a ? "\\n" : "") esc(L[i])
+    printf "{\"body\":\"%s\",\"number\":%s,\"state\":\"OPEN\",\"title\":\"%s\"}", body, NUM, esc(title)
+}'
+pi_synth() { # <계획 디렉터리> <녹화 디렉터리> → 열린 계획을 gh 꼴 응답으로 옮긴다(출력: 「키 TAB 이슈 번호」 한 줄씩 · 사이클 번호 1000+N · 에픽 900+N)
+    rm -rf "$2"; mkdir -p "$2"
+    _psm=$(mst_max "$1/milestones")
+    _pst=$(pi_decl "$CONV_TRK" 'plan-input-sections:' | LC_ALL=C awk '{ print $2 }' | LC_ALL=C tr '_' ' ')
+    _pse=''
+    [ -n "$_psm" ] && _pse=$(LC_ALL=C sed -n 's/^- epic: \(E[0-9][0-9]*\).*/\1/p' "$1/milestones/M$_psm.md" | head -1)
+    { printf '['; [ -n "$_psm" ] && LC_ALL=C awk -v NUM="$((1000 + _psm))" -v TASKS="## $_pst" "$PI_SYNTH_AWK" "$1/milestones/M$_psm.md"; printf ']\n'; } > "$2/cycles.json"
+    [ -n "$_psm" ] && printf 'M%s\t%s\n' "$_psm" "$((1000 + _psm))"
+    _psc=''
+    printf '[' > "$2/epics.json"
+    for _psf in "$1"/epics/E*.md; do
+        [ -f "$_psf" ] || continue
+        LC_ALL=C grep -q '^- status: open' "$_psf" || continue
+        _psn=${_psf##*/}; _psn=${_psn%.md}; _psn=${_psn#E}
+        case $_psn in ''|*[!0-9]*) continue ;; esac
+        printf '%s' "$_psc" >> "$2/epics.json"; _psc=','
+        LC_ALL=C awk -v NUM="$((900 + _psn))" -v TASKS='' "$PI_SYNTH_AWK" "$_psf" >> "$2/epics.json"
+        if [ "E$_psn" = "$_pse" ]; then printf '[{"number":%s}]\n' "$((1000 + _psm))"; else printf '[]\n'; fi > "$2/sub-$((900 + _psn)).json"
+        printf 'E%s\t%s\n' "$_psn" "$((900 + _psn))"
+    done
+    printf ']\n' >> "$2/epics.json"
+}
+pi_copy_root() { # <계획 디렉터리> <사본 루트> <연결 설정 첫 줄> → 그 계획을 `docs/` 아래에 든 사본 루트
+    rm -rf "$2"; mkdir -p "$2/.tide" "$2/docs/milestones" "$2/docs/epics"
+    printf '%s\n' "$3" > "$2/.tide/tracker"
+    [ -n "$1" ] || return 0
+    cp "$1"/milestones/M*.md "$2/docs/milestones/" 2>/dev/null
+    cp "$1"/epics/E*.md "$2/docs/epics/" 2>/dev/null
+    return 0
+}
+pi_pointer() { # <문서> <이슈 번호> → 제목 줄 다음에 짝 줄을 더한다(변환이 남기는 한 줄)
+    LC_ALL=C awk -v n="$2" 'NR == 1 { print; print "<!-- tracker: #" n " -->"; next } { print }' "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+}
+pi_rec() { # [덧씌울 갈래] → 녹화 디렉터리(`base/` + 갈래)
+    _pfd="$SBX/pi-rec-${1:-base}"; rm -rf "$_pfd"; mkdir -p "$_pfd"
+    cp "$PI_FX/base/"* "$_pfd/"
+    [ -n "${1:-}" ] && cp "$PI_FX/$1/"* "$_pfd/"
+    printf '%s' "$_pfd"
+}
+pi_try() { # <사본 루트> <녹화 디렉터리> → 실패 사유 또는 ok
+    pi_resolve "$1" "$SBX/pi-try" "$ROOT/docs" "$2" ''
+    printf '%s' "${PI_ERR:-ok}"
+}
+pi_tree_diff() { # <계획 디렉터리 A> <B> → 다른 문서 수(`M*.md` · `E*.md` · 줄 끝 CR은 보지 않는다 · 한쪽에만 있는 문서도 센다)
+    { for _ptf in "$1"/milestones/M*.md "$1"/epics/E*.md; do [ -f "$_ptf" ] && printf 'A\t%s\t%s\n' "${_ptf#"$1"/}" "$_ptf"; done
+      for _ptf in "$2"/milestones/M*.md "$2"/epics/E*.md; do [ -f "$_ptf" ] && printf 'B\t%s\t%s\n' "${_ptf#"$2"/}" "$_ptf"; done
+    } > "$SBX/pi-td.txt"
+    LC_ALL=C awk -F '\t' '
+        function slurp(f,   s, l) { s = ""; while ((getline l < f) > 0) { sub(/\r$/, "", l); s = s l "\n" } close(f); return s }
+        { if ($1 == "A") A[$2] = $3; else B[$2] = $3 }
+        END { n = 0; for (k in A) if (!(k in B) || slurp(A[k]) != slurp(B[k])) n++; for (k in B) if (!(k in A)) n++; print n }' "$SBX/pi-td.txt"
+}
+pi_verdicts() { # <계획 디렉터리> → T01 표의 실제 트리 자리마다 그 판정이 내는 값(한 줄씩) — 같음 갈래가 원본과 견준다
+    _pvm=$MDIR; MDIR="$1/milestones"
+    [ -n "${EPIC_SINCE+x}" ] || EPIC_SINCE=$(epic_since_of)
+    [ -n "${EPIC_MEMBER_MARK+x}" ] || EPIC_MEMBER_MARK=$(markers_of 'epic-members:' | head -1)
+    epic_list_into "$SBX/pv-e.txt" "$SBX/pv-m.txt" "$1"
+    printf 'M %s\n' "$(epic_scan "$SBX/pv-e.txt" "$SBX/pv-m.txt" | LC_ALL=C sort | LC_ALL=C tr '\n' ' ')"
+    _pvs=$(mark_since "$MDIR")
+    printf 'O %s|%s|%s|%s|%s\n' "$(mst_max)" "$(base_ver)" "$(mst_claims | LC_ALL=C sort | LC_ALL=C tr '\n' ' ')" "$(mst_claim_dup)|$(mst_claim_empty)" "$(claim_extract_ok "$MDIR")"
+    printf 'O %s|%s|%s|%s\n' "$(mark_dup "$MDIR")" "$_pvs" "$(mark_gap "$MDIR" "$ROOT/docs/reports" "${_pvs:-0}")" "$(claim_base_missing "$MDIR" "$ROOT/CHANGELOG.md" "${_pvs:-0}")"
+    printf 'P %s\n' "$(crit_targets "${CRITN:-1}" | LC_ALL=C tr '\n' ' ')"
+    printf 'U %s\n' "$(CRITN=${CRITN:-1} skipped_ms | LC_ALL=C tr '\n' ' ')"
+    printf 'V %s\n' "$(rv_targets "${RVN:-1}" | LC_ALL=C tr '\n' ' ')"
+    MDIR=$_pvm
+}
+pi_same() { # <a|b> → 「다른 문서 수|판정 값 같음」(a: 옮긴 로컬 문서에 짝 줄 · b: 옮긴 로컬 문서를 지운 사본)
+    pi_synth "$PLAN_DIR" "$SBX/pi-same-rec" > "$SBX/pi-same-map.txt"
+    pi_copy_root "$PLAN_DIR" "$SBX/pi-same-$1" "$PI_SNAPWORD"
+    while IFS="$(printf '\t')" read -r _psk _psi; do
+        [ -n "$_psk" ] || continue
+        case $_psk in M*) _psd=milestones ;; *) _psd=epics ;; esac
+        if [ "$1" = a ]; then pi_pointer "$SBX/pi-same-$1/docs/$_psd/$_psk.md" "$_psi"; else rm -f "$SBX/pi-same-$1/docs/$_psd/$_psk.md"; fi
+    done < "$SBX/pi-same-map.txt"
+    pi_resolve "$SBX/pi-same-$1" "$SBX/pi-same-w$1" "$ROOT/docs" "$SBX/pi-same-rec" ''
+    [ -z "$PI_ERR" ] || { printf 'err %s|-' "$PI_ERR"; return 0; }
+    _pss=differ
+    [ -f "$SBX/pi-verdicts-orig.txt" ] || pi_verdicts "$PLAN_DIR" > "$SBX/pi-verdicts-orig.txt"
+    [ "$(cat "$SBX/pi-verdicts-orig.txt")" = "$(pi_verdicts "$PI_DIR")" ] && _pss=same
+    printf '%s|%s' "$(pi_tree_diff "$PLAN_DIR" "$PI_DIR")" "$_pss"
+}
+pi_direct() { # [더할 파일] → 러너 · lib 소스(계획 입력 lib 한 쌍은 뺀다)에서 실제 트리의 계획 경로를 직접 읽는 줄의 수
+    for _pdf in "$ROOT"/tests/*/run.sh "$ROOT"/tests/*/run.ps1 "$ROOT"/tests/lib/*.sh "$ROOT"/tests/lib/*.ps1 ${1:+"$1"}; do
+        case $_pdf in */tests/lib/plan-input.*) continue ;; esac
+        [ -f "$_pdf" ] && LC_ALL=C grep -E -- "$PI_DIRECT_RE" "$_pdf"
+    done | grep -c .
+}
+if part_on X; then
+# (X61) 실행 머리의 해석이 섰다 — 받지 못했거나 설정이 선언 밖이면 사유가 나오고 붉다(그때 `PLAN_DIR`은 빈 디렉터리다).
+chk "X61: 본 검사 - 실행 머리의 계획 입력이 섰다(원천 줄: ${PLAN_SRC:--})" "${PLAN_ERR:-ok}" "ok"
+# (X62) 정적 녹화의 렌더 — 빈 로컬 트리 위에 `base/`를 받은 결과가 `expect/`와 같고, 원천 줄은 녹화의 선언 이름이다.
+pi_copy_root '' "$SBX/pi-root-render" "$PI_SNAPWORD"
+pi_resolve "$SBX/pi-root-render" "$SBX/pi-render" "$ROOT/docs" "$(pi_rec)" ''
+chk "X62: 본 검사 - 정적 녹화의 렌더가 기대 문서와 같다(다른 문서 수 · 원천)" "$( [ -z "$PI_ERR" ] && pi_tree_diff "$PI_DIR" "$PI_FX/expect" || printf 'err %s' "$PI_ERR")|$PI_SRC" "0|$PI_RECNAME"
+# (X63 · X64) 같음 — 이 저장소의 열린 계획을 옮긴 녹화에서 합친 트리가 원본과 같고, T01 표의 판정 값이 같다.
+chk "X63: 본 검사 - 같음(옮긴 로컬 문서에 짝 줄): 다른 문서 0 · 판정 값 같음" "$(pi_same a)" "0|same"
+chk "X64: 본 검사 - 같음(옮긴 로컬 문서를 지운 사본): 다른 문서 0 · 판정 값 같음" "$(pi_same b)" "0|same"
+# (X65~X70) 교란 — 녹화 원천에서 갈래마다 그 사유로 붉다(완료 기준 3의 목록 차례).
+pi_copy_root '' "$SBX/pi-root-empty" "$PI_SNAPWORD"
+chk "X65: 교란 - 받기 명령의 종료 코드가 0이 아니면 pi-fetch" "$(pi_try "$SBX/pi-root-empty" "$(pi_rec bad-rc)")" "pi-fetch"
+chk "X66: 교란 - 응답이 JSON이 아니면 pi-json" "$(pi_try "$SBX/pi-root-empty" "$(pi_rec not-json)")" "pi-json"
+pi_copy_root "$PI_FX/expect" "$SBX/pi-root-overlap" "$PI_SNAPWORD"
+chk "X67: 교란 - 짝 줄 없는 로컬 문서와 렌더 문서가 같은 키를 들면 pi-overlap" "$(pi_try "$SBX/pi-root-overlap" "$(pi_rec)")" "pi-overlap"
+pi_copy_root "$PI_FX/expect" "$SBX/pi-root-pointer" "$PI_SNAPWORD"
+pi_pointer "$SBX/pi-root-pointer/docs/milestones/M1.md" 21; pi_pointer "$SBX/pi-root-pointer/docs/epics/E1.md" 11; pi_pointer "$SBX/pi-root-pointer/docs/milestones/M2.md" 99
+chk "X68: 교란 - 짝 줄의 번호가 렌더 문서의 이슈 번호와 다르면 pi-pointer" "$(pi_try "$SBX/pi-root-pointer" "$(pi_rec)")" "pi-pointer"
+chk "X69: 교란 - 사이클 이슈 본문에 필수 구획이 없으면 pi-form" "$(pi_try "$SBX/pi-root-empty" "$(pi_rec no-section)")" "pi-form"
+pi_copy_root '' "$SBX/pi-root-setting" "zz-not-declared"
+chk "X70: 교란 - 연결 설정 첫 낱말이 선언 밖이면 pi-setting" "$(pi_try "$SBX/pi-root-setting" "$(pi_rec)")" "pi-setting"
+# (X71 · X72) 읽는 자리가 하나다 — 계획 입력 lib 밖에서 실제 트리의 계획 경로를 직접 읽는 줄이 0이고, 그런 줄을 하나 더한 사본에서 하나 는다.
+# 통제의 줄은 조립한다 — 이 소스에 그 꼴의 줄을 그대로 적으면 본 검사가 이 줄을 센다.
+printf 'ls "$%s"/docs/%s/M1.md\n' ROOT milestones > "$SBX/pi-direct-extra.sh"
+chk "X71: 본 검사 - 계획 입력 lib 밖에서 실제 트리의 계획 경로를 직접 읽는 줄 0개" "$(pi_direct)" "0"
+chk "X72: 통제 - 직접 읽는 줄 하나를 더한 사본에서 X71이 하나 는다" "$(( $(pi_direct "$SBX/pi-direct-extra.sh") - $(pi_direct) ))" "1"
 fi
 
 # --- 선언 판정 등록표의 케이스 행 (M86) — 정의는 맨 위 공용 헬퍼 구획에 있다 ----------------
