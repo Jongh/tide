@@ -47,6 +47,7 @@ on:
 
 permissions:
   contents: read
+  issues: read   # M116: the forced plan-snapshot steps below read this repository's tide issues
 
 jobs:
   powershell:
@@ -84,6 +85,23 @@ jobs:
               exit 1
           }
           Write-Host "all $($harnesses.Count) harnesses passed"
+      # M116: tests/discover with a FORCED plan snapshot of this repository's tracker (docs/conventions-tracker.md, "harness plan
+      # input"). The step checks two things only: the run head says `snapshot` with no failure reason, and the harness exit
+      # code. What that proves: the fetch commands run AUTHENTICATED in CI. It does NOT compare the merged tree with docs/ --
+      # that they match is a PRECONDITION while this repository has no tide:cycle / tide:epic issue, not something this step
+      # asserts. Render correctness is NOT this step's job: the recorded-response cases X62-X64 carry it. The switch name is the second value of `plan-input-switches:`.
+      - name: discover with a forced plan snapshot (M116)
+        if: matrix.ps == 'pwsh'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TIDE_PLAN_SNAPSHOT: '1'
+        run: |
+          $log = @(& pwsh -NoProfile -File tests/discover/run.ps1 2>&1 | ForEach-Object { "$_" })
+          $code = $LASTEXITCODE
+          $log | ForEach-Object { Write-Host $_ }
+          if (-not ($log -contains '# plan input: snapshot')) { Write-Host 'the run head did not report a snapshot source'; exit 1 }
+          exit $code
 
   # The `external-tool` axis (M40): sed/awk/grep are not one implementation. ubuntu carries GNU tools,
   # macOS carries BSD ones, and the same script can pass on one and silently differ on the other --
@@ -122,6 +140,19 @@ jobs:
           echo "discovered $found harnesses"
           if [ -n "$failed" ]; then echo "FAILED:$failed"; exit 1; fi
           echo "all $found harnesses passed"
+      # M116: the same forced plan snapshot on the sh runner (see the powershell job's step for what it proves and what it does not).
+      - name: discover with a forced plan snapshot (M116)
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TIDE_PLAN_SNAPSHOT: '1'
+        run: |
+          rc=0
+          sh tests/discover/run.sh > discover-snapshot.log 2>&1 || rc=$?
+          cat discover-snapshot.log
+          if ! grep -qx '# plan input: snapshot' discover-snapshot.log; then echo "the run head did not report a snapshot source"; exit 1; fi
+          exit "$rc"
       # M115: guard latency on the macOS (BWK) awk -- a MEASUREMENT, not a harness. Times are only logged (no
       # pass/fail on seconds: they differ per runner); the step fails only when a cell's exit code is not the
       # expected one (the driver marks such a line with "(want N)"). Sizes stop at 512KB to bound CI time.

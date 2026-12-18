@@ -1862,6 +1862,12 @@ X|X38|dup|CONV_TRK|tracker-intake-alerts:|main check - intake alert names are un
 X|X39|def|CONV_TRK|tracker-intake-alerts:|main check - every intake alert name has exactly one definition item
 X|X40|orphan|CONV_TRK|tracker-intake-alerts:|main check - every intake alert definition item has a declared name (0 orphans)
 X|X41|order|CONV_TRK|tracker-intake-alerts:|main check - intake alert definition items follow the declared name order
+X|X55|count|CONV_TRK|plan-input-sources:|exactly one plan-input-sources declaration line
+X|X56|seps|CONV_TRK|plan-input-sources:|0 forbidden separators in the plan-input-sources tail
+X|X57|count|CONV_TRK|plan-input-switches:|exactly one plan-input-switches declaration line
+X|X58|seps|CONV_TRK|plan-input-switches:|0 forbidden separators in the plan-input-switches tail
+X|X59|count|CONV_TRK|plan-input-sections:|exactly one plan-input-sections declaration line
+X|X60|seps|CONV_TRK|plan-input-sections:|0 forbidden separators in the plan-input-sections tail
 -|-|cover|CONV|status-items:|N1
 -|-|cover|CONV|autonomy-level:|N2
 -|-|cover|CONV|autonomy-default:|N10
@@ -2110,6 +2116,22 @@ try {
     $README    = Join-Path $ROOT 'README.md'
     $CONV      = Join-Path $ROOT 'docs\conventions.md'
     $CONV_TRK  = Join-Path $ROOT 'docs\conventions-tracker.md'   # (M97) conventions FRAGMENT -- tracker contract; registry file column CONV_TRK
+    # --- plan input root (M116) ---------------------------------------------
+    # Every read of this repo's plans (milestones, epics) goes through `$PLAN_DIR` (holding `milestones/` and `epics/`) -- the rules
+    # are the fragment's "harness plan input" clause and the code is tests/lib/plan-input.ps1. With a local setting it is `$ROOT/docs`
+    # itself (verdicts byte-identical); with a snapshot it is a temp tree of the tracker's rendered docs merged with the local history.
+    # On a failed fetch it is an empty directory and `X61` goes red (for a partial run without Part X see the fragment's "failure" item). The switch env var names are the VALUES of the first and second
+    # tokens of `plan-input-switches:` -- the runner does not spell them. Same as the sh twin.
+    . (Join-Path $ROOT 'tests\lib\plan-input.ps1')
+    $piSwVals = @(PiPairValues (PiDecl $CONV_TRK 'plan-input-switches:'))
+    $piRec = ''; $piForce = ''
+    if ($piSwVals.Count -ge 1 -and $piSwVals[0] -match '^[A-Za-z_][A-Za-z0-9_]*$') { $v = [Environment]::GetEnvironmentVariable($piSwVals[0]); if ($null -ne $v) { $piRec = $v } }
+    if ($piSwVals.Count -ge 2 -and $piSwVals[1] -match '^[A-Za-z_][A-Za-z0-9_]*$') { $v = [Environment]::GetEnvironmentVariable($piSwVals[1]); if ($null -ne $v) { $piForce = $v } }
+    $piRes = PiResolve $ROOT (Join-Path $sbx 'plan-input') (Join-Path $ROOT 'docs') $piRec $piForce
+    $PLAN_DIR = $piRes.Dir; $PLAN_SRC = $piRes.Src; $PLAN_ERR = $piRes.Err
+    $piHead = $PLAN_SRC; if ($piHead -eq '') { $piHead = '-' }
+    if ($PLAN_ERR -ne '') { $piHead += ' FAILED (' + $PLAN_ERR + ')' }
+    Write-Host ('# plan input: ' + $piHead)
     $CANON_CMD = Join-Path $ROOT 'docs\commands.md'        # new canonical command catalog (single source)
     if (PartOn 'B') {
     $SITE_CMD  = Join-Path $ROOT 'site\docs\commands.md'   # site shell (snippet include)
@@ -5102,14 +5124,16 @@ try {
         if ($d -eq '') { return 0 }
         return [int]$d
     }
-    function EpicFilesIn($root) {
-        $d = Join-Path $root 'docs/epics'
+    # (M116) the argument is a PLAN DIRECTORY (holding `epics/` and `milestones/`), not a tree root -- the real tree passes the
+    # plan input root `$PLAN_DIR`, a fixture passes its copy's `docs`. Same as the sh twin `epic_list_into`.
+    function EpicFilesIn($dir) {
+        $d = Join-Path $dir 'epics'
         if (-not (Test-Path -LiteralPath $d -PathType Container)) { return @() }
         return @(Get-ChildItem $d -Filter 'E*.md' -File -Force -ErrorAction SilentlyContinue |
                  Sort-Object -Property Name | ForEach-Object { $_.FullName })
     }
-    function MilestoneFilesIn($root) {
-        $d = Join-Path $root 'docs/milestones'
+    function MilestoneFilesIn($dir) {
+        $d = Join-Path $dir 'milestones'
         if (-not (Test-Path -LiteralPath $d -PathType Container)) { return @() }
         return @(Get-ChildItem $d -Filter 'M*.md' -File -Force -ErrorAction SilentlyContinue |
                  Sort-Object -Property Name | ForEach-Object { $_.FullName })
@@ -5189,8 +5213,8 @@ try {
         return $out
     }
     if (PartOn 'M') {
-    $epicScan = @(EpicScan (EpicFilesIn $ROOT) (MilestoneFilesIn $ROOT))
-    $nMsDoc = (@(MilestoneFilesIn $ROOT)).Count
+    $epicScan = @(EpicScan (EpicFilesIn $PLAN_DIR) (MilestoneFilesIn $PLAN_DIR))
+    $nMsDoc = (@(MilestoneFilesIn $PLAN_DIR)).Count
     $nEpicOpen = @($epicScan | Where-Object { $_ -match '^OPEN [1-9]' }).Count
     $nEpicRef = @($epicScan | Where-Object { $_.StartsWith('MREF ', [System.StringComparison]::Ordinal) }).Count
     $epicBadLines = @($epicScan | Where-Object { $_.StartsWith('BAD ', [System.StringComparison]::Ordinal) })
@@ -5271,7 +5295,7 @@ try {
         return $d
     }
     function EpicBadIn($root) {
-        return [string](@(EpicScan (EpicFilesIn $root) (MilestoneFilesIn $root) |
+        return [string](@(EpicScan (EpicFilesIn (Join-Path $root 'docs')) (MilestoneFilesIn (Join-Path $root 'docs')) |
             Where-Object { $_.StartsWith('BAD ', [System.StringComparison]::Ordinal) })).Count
     }
     if (PartOn 'M') {
@@ -5875,7 +5899,7 @@ try {
     # single source for that order is the convention's `retro-status:` line (same shape as `$rFirst`).
     $rUndone = if ($rStatSet.Count -gt 1) { $rStatSet[1] } else { '' }
     }
-    $MDIR = Join-Path $ROOT 'docs/milestones'
+    $MDIR = Join-Path $PLAN_DIR 'milestones'   # (M116) through the plan input root -- every real-tree plan read is this or `$PLAN_DIR`
     function NthVer([string]$path, [string]$pfx, [int]$nth) {
         # -> the digits-and-dots token after `(v` or `[v` on the NTH line starting with $pfx.
         # No Korean word is matched (the .sh twin cannot differ): the shape alone carries the verdict.
@@ -6331,7 +6355,7 @@ try {
         # -> how many milestone docs carry MORE THAN ONE `- retro-rows:` line. Both copies read only the
         # first and drop the rest, so a second line is a silent loss.
         $n = 0
-        foreach ($f in Get-ChildItem -LiteralPath (Join-Path $ROOT 'docs/milestones') -Filter 'M*.md' -ErrorAction SilentlyContinue) {
+        foreach ($f in Get-ChildItem -LiteralPath (Join-Path $PLAN_DIR 'milestones') -Filter 'M*.md' -ErrorAction SilentlyContinue) {
             $c = 0
             foreach ($l in [System.IO.File]::ReadAllLines($f.FullName)) {
                 if ($l.StartsWith('- retro-rows:', [System.StringComparison]::Ordinal)) { $c++ }
@@ -6344,7 +6368,7 @@ try {
         # -> how many docs carry the line with an EMPTY value. The convention, the milestone skill and its
         # template all forbid it in three places; nothing bit it until now.
         $n = 0
-        foreach ($f in Get-ChildItem -LiteralPath (Join-Path $ROOT 'docs/milestones') -Filter 'M*.md' -ErrorAction SilentlyContinue) {
+        foreach ($f in Get-ChildItem -LiteralPath (Join-Path $PLAN_DIR 'milestones') -Filter 'M*.md' -ErrorAction SilentlyContinue) {
             foreach ($l in [System.IO.File]::ReadAllLines($f.FullName)) {
                 if (-not $l.StartsWith('- retro-rows:', [System.StringComparison]::Ordinal)) { continue }
                 $t = $l.Substring('- retro-rows:'.Length).Trim([char[]]@(32, 9, 13))
@@ -7432,7 +7456,7 @@ try {
     }
     function CritTargets([int]$since) {
         $out = New-Object System.Collections.ArrayList
-        foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $ROOT 'docs/milestones') -Filter 'M*.md' -File -Force)) {
+        foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $PLAN_DIR 'milestones') -Filter 'M*.md' -File -Force)) {
             $n = $f.BaseName -replace '^M', ''
             if ($n -notmatch '^[0-9]+$') { continue }
             if ([int]$n -lt $since) { continue }
@@ -7449,7 +7473,7 @@ try {
         $m = 0
         foreach ($n in (CritTargets $since)) {
             $rep = CritRep $n $alt
-            $want = CritSortJoin (CritNums (Join-Path $ROOT ('docs/milestones/M' + $n + '.md')))
+            $want = CritSortJoin (CritNums (Join-Path $PLAN_DIR ('milestones/M' + $n + '.md')))
             $have = CritSortJoin (@(CritRows $rep | ForEach-Object { ($_ -split '\|')[0] }))
             if ($want -ne $have) { $m++ }
         }
@@ -7470,7 +7494,7 @@ try {
     function CritSeen([int]$since) {
         $c = 0
         foreach ($n in (CritTargets $since)) {
-            $c += @(CritNums (Join-Path $ROOT ('docs/milestones/M' + $n + '.md'))).Count
+            $c += @(CritNums (Join-Path $PLAN_DIR ('milestones/M' + $n + '.md'))).Count
         }
         return $c
     }
@@ -7540,7 +7564,7 @@ try {
         # here: CritEolSame below runs THE REAL verdict function (CritNums) over both and compares,
         # so the question is "does the verdict catch the fixture", not "does the fixture qualify".
         $f = Join-Path $sbx ('crit-eol-' + $eol + '.md')
-        $src = Join-Path $ROOT ('docs/milestones/M' + $critN + '.md')
+        $src = Join-Path $PLAN_DIR ('milestones/M' + $critN + '.md')
         $lines = @()
         if (Test-Path $src) { $lines = @([System.IO.File]::ReadAllLines($src)) }
         $sep = if ($eol -eq 'crlf') { "`r`n" } else { "`n" }
@@ -8687,7 +8711,7 @@ try {
     function MoName { $t = @((DeclTail $CONV $MO_KEY) -split '\s+' | Where-Object { $_ -ne '' }); if ($t.Count -gt 0) { return $t[0] } else { return '' } }
     function SkippedMs([string]$extra) {
         $out = New-Object System.Collections.ArrayList
-        foreach ($f in Get-ChildItem -Path (Join-Path $ROOT 'docs/milestones') -Filter 'M*.md') {
+        foreach ($f in Get-ChildItem -Path (Join-Path $PLAN_DIR 'milestones') -Filter 'M*.md') {
             $n = $f.BaseName.Substring(1)
             if (-not ($n -match '^\d+$')) { continue }
             if ([int]$n -lt [int]$CRITN) { continue }
@@ -8749,7 +8773,7 @@ try {
     }
     function RvTargets([int]$since) {
         $out = New-Object System.Collections.ArrayList
-        foreach ($m in Get-ChildItem -Path (Join-Path $ROOT 'docs/milestones') -Filter 'M*.md' -File) {
+        foreach ($m in Get-ChildItem -Path (Join-Path $PLAN_DIR 'milestones') -Filter 'M*.md' -File) {
             if ($m.BaseName -notmatch '^M([0-9]+)$') { continue }
             $n = [int]$Matches[1]
             if ($n -lt $since) { continue }
@@ -11295,6 +11319,222 @@ try {
     foreach ($x in @(DnNames $WRR_KEY $CONV_TRK)) { $i = $x.IndexOf([char]'='); if ($i -gt 0 -and -not (FkOeq $x.Substring($i + 1) 'intake')) { $fkWnx = $x.Substring(0, $i); break } }
     Chk "X53: control - a fragment copy dropping the last rd-intake- read of tracker-intake-items raises X52 by one" ([string]([int](FkItemsScope (FkRename $TIT_KEY $fkItR '')) - [int](FkItemsScope))) '1'
     Chk "X54: control - a fragment copy appending one write item outside range intake to tracker-intake-items raises X52 by one" ([string]([int](FkItemsScope (FkRename $TIT_KEY $fkItL ($fkItL + ' ' + $fkWnx))) - [int](FkItemsScope))) '1'
+    }
+
+    # --- (M116) plan input root -- recorded snapshot: same, faults, one read site ------------------------------------------
+    # Rules: the fragment's "harness plan input" clause; code: tests/lib/plan-input.ps1. The run-head resolution (`$PLAN_DIR`) sits
+    # where the fragment path is set; here we ask its result and the recorded-source branches. Helpers stay outside the part guard
+    # (`rf-60`). The static recording is tests/discover/fixtures/snapshot/ (its README holds the shape); the recording for "same" is
+    # synthesized on every run from this repo's open plan (highest milestone, open epics) -- a fixed recording would go red on every
+    # edit of those docs. Same as the sh twin.
+    $PI_FX = Join-Path $ROOT 'tests\discover\fixtures\snapshot'
+    $PI_RECNAME = @(PiPairNames (PiDecl $CONV_TRK 'plan-input-switches:')) | Select-Object -First 1
+    if ($null -eq $PI_RECNAME) { $PI_RECNAME = '' }
+    $PI_SNAPWORD = ''
+    $piSrcNames = @(PiPairNames (PiDecl $CONV_TRK 'plan-input-sources:'))
+    if ($piSrcNames.Count -ge 2) { $PI_SNAPWORD = $piSrcNames[1] }
+    # The shape of a line that reads the real tree's plan path directly: the root variable (case-insensitive -- ps1 variables
+    # ignore case) followed within five characters by `docs/milestones` or `docs/epics`. Only the plan input lib pair holds it.
+    $PI_DIRECT_RE = '[Rr][Oo][Oo][Tt][ "''(}/]{0,5}docs[/\\](milestones|epics)'
+    function PiJsonEsc([string]$s) {
+        $s = $s.Replace('\', '\\').Replace('"', '\"').Replace([string][char]9, '\t')
+        return $s.Replace('<', '\u003c').Replace('>', '\u003e').Replace('&', '\u0026')
+    }
+    function PiSynthObj([string]$path, [int]$num, [string]$tasks) {
+        # -> one gh-shaped issue object for a local doc (the sh twin's `PI_SYNTH_AWK`)
+        $lines = @([System.IO.File]::ReadAllLines($path, $script:PiUtf8))
+        $title = ''; if ($lines.Count -gt 0) { $title = $lines[0]; if ($title.StartsWith('# ', [System.StringComparison]::Ordinal)) { $title = $title.Substring(2) } }
+        $L = New-Object System.Collections.Generic.List[string]
+        $sec = ''
+        for ($i = 1; $i -lt $lines.Count; $i++) {
+            $t = $lines[$i]
+            if ($t.StartsWith('## ', [System.StringComparison]::Ordinal)) { $sec = $t }
+            elseif ($tasks -ne '' -and [string]::Equals($sec, $tasks, [System.StringComparison]::Ordinal) -and $t.StartsWith('- ', [System.StringComparison]::Ordinal)) { $t = '- [ ] ' + $t.Substring(2) }
+            if ($t -match '^<!-- tracker: #[0-9]+ -->$') { continue }
+            $L.Add($t)
+        }
+        $r = PiTrimRange $L
+        $parts = New-Object System.Collections.Generic.List[string]
+        for ($i = $r[0]; $i -le $r[1]; $i++) { $parts.Add((PiJsonEsc $L[$i])) }
+        return ('{"body":"' + ($parts -join '\n') + '","number":' + $num + ',"state":"OPEN","title":"' + (PiJsonEsc $title) + '"}')
+    }
+    function PiSynth([string]$plan, [string]$rec) {
+        # -> the open plan moved into gh-shaped responses; returns @(@{ Key; Num }) (cycle number 1000+N, epic 900+N)
+        if (Test-Path -LiteralPath $rec) { Remove-Item -LiteralPath $rec -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $rec | Out-Null
+        $out = @()
+        $msd = Join-Path $plan 'milestones'
+        $m = MstMax $msd
+        $secs = @(PiTokens (PiDecl $CONV_TRK 'plan-input-sections:'))
+        $tasks = ''; if ($secs.Count -ge 2) { $tasks = '## ' + $secs[1].Replace('_', ' ') }
+        $mEpic = ''
+        $cyc = ''
+        if ($m -ne '') {
+            $mp = Join-Path $msd ('M' + $m + '.md')
+            foreach ($ln in [System.IO.File]::ReadAllLines($mp, $script:PiUtf8)) { $mm = [regex]::Match($ln, '^- epic: (E[0-9]+)'); if ($mm.Success) { $mEpic = $mm.Groups[1].Value; break } }
+            $cyc = PiSynthObj $mp (1000 + [int]$m) $tasks
+            $out += ,@{ Key = ('M' + $m); Num = [string](1000 + [int]$m) }
+        }
+        PiWrite (Join-Path $rec 'cycles.json') ('[' + $cyc + ']' + [char]10)
+        $objs = New-Object System.Collections.Generic.List[string]
+        $eps = @(Get-ChildItem -LiteralPath (Join-Path $plan 'epics') -Filter 'E*.md' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+        $eps = [string[]]$eps; [Array]::Sort($eps, [System.StringComparer]::Ordinal)   # sort the typed array itself -- sorting a cast copy drops the result
+        foreach ($ef in $eps) {
+            $open = $false
+            foreach ($ln in [System.IO.File]::ReadAllLines($ef, $script:PiUtf8)) { if ($ln.StartsWith('- status: open', [System.StringComparison]::Ordinal)) { $open = $true; break } }
+            if (-not $open) { continue }
+            $n = [System.IO.Path]::GetFileNameWithoutExtension($ef).Substring(1)
+            if ($n -notmatch '^[0-9]+$') { continue }
+            $objs.Add((PiSynthObj $ef (900 + [int]$n) ''))
+            $sub = '[]'; if ($m -ne '' -and ('E' + $n) -eq $mEpic) { $sub = '[{"number":' + (1000 + [int]$m) + '}]' }
+            PiWrite (Join-Path $rec ('sub-' + (900 + [int]$n) + '.json')) ($sub + [char]10)
+            $out += ,@{ Key = ('E' + $n); Num = [string](900 + [int]$n) }
+        }
+        PiWrite (Join-Path $rec 'epics.json') ('[' + ($objs -join ',') + ']' + [char]10)
+        return ,$out
+    }
+    function PiCopyRoot([string]$plan, [string]$dst, [string]$setting) {
+        if (Test-Path -LiteralPath $dst) { Remove-Item -LiteralPath $dst -Recurse -Force }
+        foreach ($k in @('milestones', 'epics')) { New-Item -ItemType Directory -Force -Path (Join-Path (Join-Path $dst 'docs') $k) | Out-Null }
+        New-Item -ItemType Directory -Force -Path (Join-Path $dst '.tide') | Out-Null
+        PiWrite (Join-Path $dst '.tide/tracker') ($setting + [char]10)
+        if ($plan -eq '') { return }
+        foreach ($k in @('milestones', 'epics')) {
+            $letter = 'M'; if ($k -eq 'epics') { $letter = 'E' }
+            foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $plan $k) -Filter ($letter + '*.md') -File -ErrorAction SilentlyContinue)) {
+                Copy-Item -LiteralPath $f.FullName -Destination (Join-Path (Join-Path (Join-Path $dst 'docs') $k) $f.Name)
+            }
+        }
+    }
+    function PiPointer([string]$path, [string]$num) {
+        $lines = @([System.IO.File]::ReadAllLines($path, $script:PiUtf8))
+        $out = New-Object System.Collections.Generic.List[string]
+        for ($i = 0; $i -lt $lines.Count; $i++) { $out.Add($lines[$i]); if ($i -eq 0) { $out.Add('<!-- tracker: #' + $num + ' -->') } }
+        PiWrite $path (($out -join [string][char]10) + [char]10)
+    }
+    function PiRec([string]$variant) {
+        $name = 'base'; if ($variant -ne '') { $name = $variant }
+        $d = Join-Path $sbx ('pi-rec-' + $name)
+        if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $d | Out-Null
+        foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $PI_FX 'base') -File)) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $d $f.Name) }
+        if ($variant -ne '') { foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $PI_FX $variant) -File)) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $d $f.Name) -Force } }
+        return $d
+    }
+    function PiTry([string]$tryRoot, [string]$rec) {
+        $r = PiResolve $tryRoot (Join-Path $sbx 'pi-try') (Join-Path $ROOT 'docs') $rec ''
+        if ($r.Err -eq '') { return 'ok' }
+        return $r.Err
+    }
+    function PiTreeDiff([string]$dirA, [string]$dirB) {
+        # -> how many `M*.md` / `E*.md` docs differ (line-end CR ignored; a doc on one side only counts too)
+        $setA = @{}; $setB = @{}
+        foreach ($pair in @(@($dirA, $setA), @($dirB, $setB))) {
+            foreach ($k in @('milestones', 'epics')) {
+                $letter = 'M'; if ($k -eq 'epics') { $letter = 'E' }
+                foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $pair[0] $k) -Filter ($letter + '*.md') -File -ErrorAction SilentlyContinue)) { $pair[1][$k + '/' + $f.Name] = $f.FullName }
+            }
+        }
+        $n = 0
+        foreach ($k in @($setA.Keys)) {
+            if (-not $setB.ContainsKey($k)) { $n++; continue }
+            $x = ([System.IO.File]::ReadAllText($setA[$k], $script:PiUtf8)).Replace([string][char]13, '')
+            $y = ([System.IO.File]::ReadAllText($setB[$k], $script:PiUtf8)).Replace([string][char]13, '')
+            if (-not [string]::Equals($x, $y, [System.StringComparison]::Ordinal)) { $n++ }
+        }
+        foreach ($k in @($setB.Keys)) { if (-not $setA.ContainsKey($k)) { $n++ } }
+        return $n
+    }
+    function PiOrdJoin($xs) { $a = [string[]]@($xs | ForEach-Object { [string]$_ }); [Array]::Sort($a, [System.StringComparer]::Ordinal); return ($a -join ' ') }
+    function PiVerdicts([string]$plan) {
+        # -> the value each real-tree site of the T01 table yields (one line each) -- the "same" branch compares it with the original.
+        # PowerShell scoping is dynamic: these LOCAL bindings are what the called verdict functions read (same as the sh MDIR swap).
+        $PLAN_DIR = $plan
+        $MDIR = Join-Path $plan 'milestones'
+        if ($null -eq $epicMemberMark) { $epicMemberMark = EpicFirstMarker 'epic-members:' }
+        if ($null -eq $epicSinceNum) { $epicSinceNum = 0; $es = EpicSinceOf; if ($es -ne '') { $epicSinceNum = [int](($es -replace '[^0-9]', '')) } }
+        $crit = 1; if ($null -ne $CRITN) { $crit = [int]$CRITN }
+        $rv = 1; if ($null -ne $RVN) { $rv = [int]$RVN }
+        $CRITN = $crit
+        $ms = MarkSince $MDIR; $msN = 0; if ($ms -ne '') { $msN = [int]$ms }
+        $out = @()
+        $out += 'M ' + (PiOrdJoin @(EpicScan (EpicFilesIn $plan) (MilestoneFilesIn $plan)))
+        $out += 'O ' + (MstMax) + '|' + (BaseVer) + '|' + (PiOrdJoin @(MstClaims)) + '|' + (MstClaimDup) + '|' + (MstClaimEmpty) + '|' + (ClaimExtractOk $MDIR)
+        $out += 'O ' + (MarkDup $MDIR) + '|' + $ms + '|' + (MarkGap $MDIR (Join-Path $ROOT 'docs/reports') $msN) + '|' + (ClaimBaseMissing $MDIR (Join-Path $ROOT 'CHANGELOG.md') $msN)
+        $out += 'P ' + (@(CritTargets $crit) -join ' ')
+        $out += 'U ' + (@(SkippedMs '') -join ' ')
+        $out += 'V ' + (@(RvTargets $rv) -join ' ')
+        return ($out -join [string][char]10)
+    }
+    function PiSame([string]$v) {
+        # -> "differing docs|verdict values same" (a: moved local docs carry a pointer line, b: moved local docs removed)
+        $rec = Join-Path $sbx 'pi-same-rec'
+        $map = PiSynth $PLAN_DIR $rec
+        $sameRoot = Join-Path $sbx ('pi-same-' + $v)
+        PiCopyRoot $PLAN_DIR $sameRoot $PI_SNAPWORD
+        foreach ($x in $map) {
+            $kind = 'epics'; if ($x.Key.StartsWith('M', [System.StringComparison]::Ordinal)) { $kind = 'milestones' }
+            $p = Join-Path (Join-Path (Join-Path $sameRoot 'docs') $kind) ($x.Key + '.md')
+            if ($v -eq 'a') { PiPointer $p $x.Num } else { Remove-Item -LiteralPath $p -Force }
+        }
+        $r = PiResolve $sameRoot (Join-Path $sbx ('pi-same-w' + $v)) (Join-Path $ROOT 'docs') $rec ''
+        if ($r.Err -ne '') { return ('err ' + $r.Err + '|-') }
+        $same = 'differ'
+        if ($null -eq $script:piVerdictsOrig) { $script:piVerdictsOrig = PiVerdicts $PLAN_DIR }
+        if ([string]::Equals($script:piVerdictsOrig, (PiVerdicts $r.Dir), [System.StringComparison]::Ordinal)) { $same = 'same' }
+        return ([string](PiTreeDiff $PLAN_DIR $r.Dir) + '|' + $same)
+    }
+    function PiDirect([string]$extra) {
+        # -> how many lines of the runner / lib sources (the plan input lib pair excluded) read the real tree's plan path directly
+        $files = @()
+        foreach ($d in @(Get-ChildItem -LiteralPath (Join-Path $ROOT 'tests') -Directory)) {
+            foreach ($n in @('run.sh', 'run.ps1')) { $f = Join-Path $d.FullName $n; if (Test-Path -LiteralPath $f) { $files += $f } }
+        }
+        foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $ROOT 'tests/lib') -File)) {
+            if (-not ($f.Name.EndsWith('.sh', [System.StringComparison]::Ordinal) -or $f.Name.EndsWith('.ps1', [System.StringComparison]::Ordinal))) { continue }
+            if ($f.Name.StartsWith('plan-input.', [System.StringComparison]::Ordinal)) { continue }
+            $files += $f.FullName
+        }
+        if ($extra -ne '') { $files += $extra }
+        $n = 0
+        foreach ($f in $files) { foreach ($ln in [System.IO.File]::ReadAllLines($f, $script:PiUtf8)) { if ([regex]::IsMatch($ln, $PI_DIRECT_RE)) { $n++ } } }
+        return $n
+    }
+    if (PartOn 'X') {
+    # (X61) the run-head resolution stood -- a failed fetch or an undeclared setting yields a reason and goes red (`$PLAN_DIR` is then empty).
+    $piSrcShow = $PLAN_SRC; if ($piSrcShow -eq '') { $piSrcShow = '-' }
+    $piGot = $PLAN_ERR; if ($piGot -eq '') { $piGot = 'ok' }
+    Chk "X61: main check - the run-head plan input stood (source line: $piSrcShow)" $piGot 'ok'
+    # (X62) render of the static recording -- `base/` taken over an empty local tree equals `expect/`; the source line is the declared recorded name.
+    PiCopyRoot '' (Join-Path $sbx 'pi-root-render') $PI_SNAPWORD
+    $piR = PiResolve (Join-Path $sbx 'pi-root-render') (Join-Path $sbx 'pi-render') (Join-Path $ROOT 'docs') (PiRec '') ''
+    $piG = ''; if ($piR.Err -eq '') { $piG = [string](PiTreeDiff $piR.Dir (Join-Path $PI_FX 'expect')) } else { $piG = 'err ' + $piR.Err }
+    Chk "X62: main check - the static recording renders to the expected docs (differing docs, source)" ($piG + '|' + $piR.Src) ('0|' + $PI_RECNAME)
+    # (X63, X64) same -- the open plan of this repo moved into a recording merges to a tree equal to the original, with equal T01 verdict values.
+    Chk "X63: main check - same (moved local docs carry a pointer line): 0 differing docs, verdict values same" (PiSame 'a') '0|same'
+    Chk "X64: main check - same (moved local docs removed): 0 differing docs, verdict values same" (PiSame 'b') '0|same'
+    # (X65-X70) faults -- each branch goes red with its reason from the recorded source (the order of completion criterion 3).
+    $piEmpty = Join-Path $sbx 'pi-root-empty'
+    PiCopyRoot '' $piEmpty $PI_SNAPWORD
+    Chk "X65: fault - a non-zero exit from the fetch command gives pi-fetch" (PiTry $piEmpty (PiRec 'bad-rc')) 'pi-fetch'
+    Chk "X66: fault - a response that is not JSON gives pi-json" (PiTry $piEmpty (PiRec 'not-json')) 'pi-json'
+    $piOv = Join-Path $sbx 'pi-root-overlap'
+    PiCopyRoot (Join-Path $PI_FX 'expect') $piOv $PI_SNAPWORD
+    Chk "X67: fault - a local doc without a pointer line and a rendered doc on one key give pi-overlap" (PiTry $piOv (PiRec '')) 'pi-overlap'
+    $piPt = Join-Path $sbx 'pi-root-pointer'
+    PiCopyRoot (Join-Path $PI_FX 'expect') $piPt $PI_SNAPWORD
+    PiPointer (Join-Path $piPt 'docs/milestones/M1.md') '21'; PiPointer (Join-Path $piPt 'docs/epics/E1.md') '11'; PiPointer (Join-Path $piPt 'docs/milestones/M2.md') '99'
+    Chk "X68: fault - a pointer line whose number differs from the rendered doc's issue gives pi-pointer" (PiTry $piPt (PiRec '')) 'pi-pointer'
+    Chk "X69: fault - a cycle issue body missing a required section gives pi-form" (PiTry $piEmpty (PiRec 'no-section')) 'pi-form'
+    $piSet = Join-Path $sbx 'pi-root-setting'
+    PiCopyRoot '' $piSet 'zz-not-declared'
+    Chk "X70: fault - a first setting word outside the declaration gives pi-setting" (PiTry $piSet (PiRec '')) 'pi-setting'
+    # (X71, X72) one read site -- 0 lines outside the plan input lib read the real tree's plan path directly; a copy with one such
+    # line added raises it by one. The control line is ASSEMBLED -- spelled out in this source, the main check would count it.
+    $piExtra = Join-Path $sbx 'pi-direct-extra.sh'
+    PiWrite $piExtra (('ls "${0}"/docs/{1}/M1.md' -f '$ROOT', 'milestones') + [char]10)
+    Chk "X71: main check - 0 lines outside the plan input lib read the real tree's plan path directly" ([string](PiDirect '')) '0'
+    Chk "X72: control - a copy with one direct-read line added raises X71 by one" ([string]((PiDirect $piExtra) - (PiDirect ''))) '1'
     }
 
     # --- DECLARATION VERDICT REGISTRY CASE ROWS (M86) -- the definitions live in the shared-helper block at the top -------------
