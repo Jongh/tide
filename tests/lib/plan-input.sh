@@ -33,7 +33,7 @@ function u8(cp) {
     if (cp < 65536) return sprintf("%c%c%c", 224 + int(cp / 4096), 128 + int(cp / 64) % 64, 128 + cp % 64)
     return sprintf("%c%c%c%c", 240 + int(cp / 262144), 128 + int(cp / 4096) % 64, 128 + int(cp / 64) % 64, 128 + cp % 64)
 }
-function decode(s,   out, cp, lo, n, i, p) {
+function decode(s,   out, cp, lo, i) {
     if (index(s, "\\") == 0) return s
     gsub(/\\\\/, "\001", s)
     gsub(/\\"/, "\"", s); gsub(/\\\//, "/", s); gsub(/\\n/, "\n", s); gsub(/\\t/, "\t", s); gsub(/\\r/, "\r", s); gsub(/\\b/, "\b", s); gsub(/\\f/, "\f", s)
@@ -45,8 +45,10 @@ function decode(s,   out, cp, lo, n, i, p) {
     }
     s = out s
     if (index(s, "\\") > 0) fail("escape")
-    n = split(s, p, "\001"); s = p[1]; for (i = 2; i <= n; i++) s = s "\\" p[i]
-    return s
+    # 되돌림은 split이 아니라 index로 한다 — BWK awk(macOS)는 한 글자 구분자로 split할 때 줄바꿈에서도 자른다(debug-3).
+    out = ""
+    while ((i = index(s, "\001")) > 0) { out = out substr(s, 1, i - 1) "\\"; s = substr(s, i + 1) }
+    return out s
 }
 function startel() { split("", F); key = "" }
 function endel(   t, f) {
