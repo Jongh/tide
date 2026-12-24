@@ -413,7 +413,511 @@ try {
     Check "A(impl) tag create with -l CR at a segment end blocked" $sbx $A "git tag v1 -l`r;echo" 2
     Check "A(impl) read after a quoted GIT_DIR prefix allowed (negative control)" $sbx $A 'GIT_DIR="/srv/git" git status' 0
     Check "A(impl) PowerShell read inside @() allowed (negative control)" $sbx $A '@(git status)' 0
+    # M117-T02: redirect tokens are skipped at judgment positions (attached, before the subcommand, before a tag positional, fd-numbered).
+    Check "A(impl) attached redirect push>/dev/null blocked" $sbx $A 'git push>/dev/null' 2
+    Check "A(impl) attached redirect commit>x blocked" $sbx $A 'git commit>x -m y' 2
+    Check "A(impl) attached redirect commit>>x blocked" $sbx $A 'git commit>>x -m y' 2
+    Check "A(impl) attached redirect stash>x blocked" $sbx $A 'git stash>x' 2
+    Check "A(impl) attached redirect stash<x blocked" $sbx $A 'git stash<x' 2
+    Check "A(impl) attached redirect tag>x then a positional blocked" $sbx $A 'git tag>x v2' 2
+    Check "A(impl) redirect >x before commit blocked" $sbx $A 'git >x commit -m y' 2
+    Check "A(impl) redirect > x (detached target) before commit blocked" $sbx $A 'git > x commit -m y' 2
+    Check "A(impl) redirect 2>&1 before commit blocked" $sbx $A 'git 2>&1 commit -m y' 2
+    Check "A(impl) redirect >x before stash blocked" $sbx $A 'git >x stash' 2
+    Check "A(impl) redirect 2>/dev/null before push blocked" $sbx $A 'git 2>/dev/null push' 2
+    Check "A(impl) redirect >>x before push blocked" $sbx $A 'git >>x push' 2
+    Check "A(impl) redirect <x before commit blocked" $sbx $A 'git <x commit -m y' 2
+    Check "A(impl) redirect &>x before push blocked" $sbx $A 'git &>x push' 2
+    Check "A(impl) redirect >|x before push blocked" $sbx $A 'git >|x push' 2
+    Check "A(impl) redirect <&0 before push blocked" $sbx $A 'git <&0 push' 2
+    Check "A(impl) redirect >x after -C value before commit blocked" $sbx $A 'git -C . >x commit -m y' 2
+    Check "A(impl) tag 2>/dev/null then -d blocked" $sbx $A 'git tag 2>/dev/null -d v1' 2
+    Check "A(impl) tag >/dev/null then a positional blocked" $sbx $A 'git tag >/dev/null v1' 2
+    Check "A(impl) tag > /dev/null (detached target) then a positional blocked" $sbx $A 'git tag > /dev/null v1' 2
+    Check "A(impl) tag 3>x then a positional blocked (both copies)" $sbx $A 'git tag 3>x v2' 2
+    Check "A(impl) tag 2>&1 then a positional blocked" $sbx $A 'git tag 2>&1 v2' 2
+    Check "A(impl) tag &>x then a positional blocked" $sbx $A 'git tag &>x v2' 2
+    Check "A(impl) tag <x then a positional blocked" $sbx $A 'git tag <x v2' 2
+    Check "A(impl) tag two redirects then -d blocked" $sbx $A 'git tag 2>&1 >x -d v1' 2
+    Check "A(impl) tag >&2 then a positional blocked" $sbx $A 'git tag >&2 v2' 2
+    Check "A(impl) tag 2> x (detached target) then a positional blocked" $sbx $A 'git tag 2> x v2' 2
+    Check "A(impl) push > x (detached target) blocked" $sbx $A 'git push > x' 2
+    Check "A(impl) tag -l >x allowed (negative control)" $sbx $A 'git tag -l >x' 0
+    Check "A(impl) tag >x list allowed (negative control)" $sbx $A 'git tag >x' 0
+    Check "A(impl) log >x allowed (negative control)" $sbx $A 'git log >x' 0
+    Check "A(impl) redirect >x before log allowed (negative control)" $sbx $A 'git >x log -1' 0
+    Check "A(impl) redirect 2>&1 before status allowed (negative control)" $sbx $A 'git 2>&1 status' 0
+    Check "A(impl) attached redirect stash list>x allowed (negative control)" $sbx $A 'git stash list>x' 0
+    Check "A(impl) status &>x allowed (negative control)" $sbx $A 'git status &>x' 0
+    Check "A(impl) tag listed by -l after a redirect allowed (negative control)" $sbx $A 'git tag v2 >x -l' 0
+    # M117-T03: tag list mode follows git (seven options no longer count as list options; bundled short options are read letter by letter).
+    Check "A(impl) tag --sort=refname then a positional blocked" $sbx $A 'git tag --sort=refname v1' 2
+    Check "A(impl) tag --sort value then a positional blocked" $sbx $A 'git tag --sort refname v1' 2
+    Check "A(impl) tag --format=x then a positional blocked" $sbx $A 'git tag --format=x v1' 2
+    Check "A(impl) tag -i then a positional blocked" $sbx $A 'git tag -i v1' 2
+    Check "A(impl) tag --ignore-case then a positional blocked" $sbx $A 'git tag --ignore-case v1' 2
+    Check "A(impl) tag --column then a positional blocked" $sbx $A 'git tag --column v1' 2
+    Check "A(impl) tag --no-column then a positional blocked" $sbx $A 'git tag --no-column v1' 2
+    Check "A(impl) tag --omit-empty then a positional blocked" $sbx $A 'git tag --omit-empty v1' 2
+    Check "A(impl) tag --cleanup value then a positional blocked" $sbx $A 'git tag --cleanup verbatim v1' 2
+    Check "A(impl) bundled short options -i -di blocked" $sbx $A 'git tag -i -di v1' 2
+    Check "A(impl) bundled short option -di blocked" $sbx $A 'git tag -di v1' 2
+    Check "A(impl) bundled short option -id blocked" $sbx $A 'git tag -id v1' 2
+    Check "A(impl) tag -l --sort=refname allowed (negative control)" $sbx $A 'git tag -l --sort=refname' 0
+    Check "A(impl) tag --sort=refname list allowed (negative control)" $sbx $A 'git tag --sort=refname' 0
+    Check "A(impl) tag --sort value only list allowed (negative control)" $sbx $A 'git tag --sort refname' 0
+    Check "A(impl) tag --format value only list allowed (negative control)" $sbx $A 'git tag --format x' 0
+    Check "A(impl) tag -i list allowed (negative control)" $sbx $A 'git tag -i' 0
+    Check "A(impl) tag -n then a pattern allowed (negative control)" $sbx $A 'git tag -n v2' 0
+    Check "A(impl) tag --contains value then a pattern allowed (negative control)" $sbx $A 'git tag --contains HEAD v2' 0
+    Check "A(impl) bundled -in then a pattern allowed (negative control)" $sbx $A 'git tag -in v2' 0
+    Check "A(impl) bundled -li allowed (negative control)" $sbx $A 'git tag -li' 0
+    # M117-T04: quotes or backslashes closed within one word are unwrapped at the git and subcommand positions only.
+    Check "A(impl) double-quoted git then commit blocked" $sbx $A '"git" commit -m y' 2
+    Check "A(impl) single-quoted git then push blocked" $sbx $A '''git'' push' 2
+    Check "A(impl) quote inside the word g-quote-it then push blocked" $sbx $A 'g"it" push' 2
+    Check "A(impl) single quote inside the word then push blocked" $sbx $A 'gi''t'' push' 2
+    Check "A(impl) double-quoted subcommand push blocked" $sbx $A 'git "push"' 2
+    Check "A(impl) single-quoted subcommand stash blocked" $sbx $A 'git ''stash''' 2
+    Check "A(impl) single-quoted stash then pop blocked" $sbx $A 'git ''stash'' pop' 2
+    Check "A(impl) backslash subcommand stash blocked" $sbx $A 'git \stash' 2
+    Check "A(impl) double-quoted tag then a positional blocked" $sbx $A 'git "tag" v2' 2
+    Check "A(impl) quote inside the subcommand com-quote-mit blocked" $sbx $A 'git com"mit" -m y' 2
+    Check "A(impl) backslash inside the subcommand pu-bs-sh blocked" $sbx $A 'git pu\sh' 2
+    Check "A(impl) both quoted git and commit blocked" $sbx $A '"git" "commit" -m y' 2
+    Check "A(impl) PowerShell call operator with quoted git then push blocked" $sbx $A '& ''git'' push' 2
+    Check "A(impl) quote spanning words echo git commit allowed (negative control)" $sbx $A 'echo "git commit"' 0
+    Check "A(impl) quote spanning words grep git push allowed (negative control)" $sbx $A 'grep ''git push'' x' 0
+    Check "A(impl) quoted option value grep git push allowed (negative control)" $sbx $A 'git log --grep "git push"' 0
+    Check "A(impl) double-quoted git then status allowed (negative control)" $sbx $A '"git" status' 0
+    Check "A(impl) double-quoted subcommand log allowed (negative control)" $sbx $A 'git "log"' 0
+    Check "A(impl) trailing backslash git-bs newline push blocked by the two readings (M119 over: line continuation)" $sbx $A "git\`npush" 2
+    # M117 rework 1: an escaped `<` `>` (after a backslash or a backtick) is not a redirect. Quoted global options, ANSI-C quotes and named fd redirects are unwrapped too.
+    Check "A(impl) escaped bs-gt then amp git push blocked" $sbx $A 'echo x\>&git push' 2
+    Check "A(impl) escaped bs-gt then pipe git push blocked" $sbx $A 'echo x\>|git push' 2
+    Check "A(impl) escaped bs-lt then amp git push blocked" $sbx $A 'echo x\<&git push' 2
+    Check "A(impl) -c value ending in escaped bs-gt then push blocked" $sbx $A 'git -c x.y=\> push' 2
+    Check "A(impl) -c value ending in escaped bs-lt then commit blocked" $sbx $A 'git -c x.y=\< commit -m a' 2
+    Check "A(impl) -C value ending in escaped bs-gt then push blocked" $sbx $A 'git -C x\> push' 2
+    Check "A(impl) -C value ending in escaped bs-lt then push blocked" $sbx $A 'git -C a\< push' 2
+    Check "A(impl) -c value ending in backtick-escaped gt then push blocked" $sbx $A 'git -c x.y=`> push' 2
+    Check "A(impl) double-quoted global option no-pager then push blocked" $sbx $A 'git "--no-pager" push' 2
+    Check "A(impl) single-quoted global option -C with value then commit blocked" $sbx $A 'git ''-C'' . commit -m y' 2
+    Check "A(impl) ANSI-C quoted git then push blocked" $sbx $A '$''git'' push' 2
+    Check "A(impl) ANSI-C quoted subcommand push blocked" $sbx $A 'git $''push''' 2
+    Check "A(impl) named fd redirect then push blocked" $sbx $A 'git {fd}>x push' 2
+    Check "A(impl) tag named fd redirect blocked (M119: PowerShell passes fd as the tag name)" $sbx $A 'git tag {fd}>x' 2
+    Check "A(impl) escaped backslash then gt-amp blocked (M119: PowerShell runs git push)" $sbx $A 'echo x\\>&git push' 2
+    Check "A(impl) unescaped gt-amp with target git blocked (M119: PowerShell runs git push)" $sbx $A 'echo x>&git push' 2
+    Check "A(impl) -c value ending in escaped backslash then gt blocked (M119: PowerShell runs push)" $sbx $A 'git -c x.y=\\> push' 2
+    Check "A(impl) -c value ending in an unescaped gt blocked (M119: PowerShell runs push)" $sbx $A 'git -c x.y=> push' 2
+    Check "A(impl) named fd redirect then status allowed (negative control)" $sbx $A 'git {fd}>x status' 0
+    Check "A(impl) single-quoted global option -C with value then status allowed (negative control)" $sbx $A 'git ''-C'' . status' 0
+    Check "A(impl) ANSI-C quoted git then status allowed (negative control)" $sbx $A '$''git'' status' 0
+    Check "A(impl) tag upper-case -L then a positional blocked (both copies)" $sbx $A 'git tag -L v1' 2
+    # M117 rework 2: ANSI-C and $"..." inside the git word make a git word too; a second reading keeps quoted or escaped spaces inside one word. The command word git ignores case.
+    Check "A(impl) ANSI-C inside the git word then push blocked" $sbx $A 'g$''it'' push' 2
+    Check "A(impl) dollar-double-quote inside the git word then push blocked" $sbx $A 'gi$"t" push' 2
+    Check "A(impl) -C value with a quoted space then push blocked" $sbx $A 'git -C "a b" push' 2
+    Check "A(impl) -c value with a quoted space then commit blocked" $sbx $A 'git -c user.name="A B" commit -m x' 2
+    Check "A(impl) -C value with an escaped space then push blocked" $sbx $A 'git -C a\ b push' 2
+    Check "A(impl) redirect target with a quoted space then push blocked" $sbx $A 'git >''a b'' push' 2
+    Check "A(impl) numbered redirect target with a quoted space then stash blocked" $sbx $A 'git 2>"a b" stash' 2
+    Check "A(impl) -C value with a quoted space then tag positional blocked" $sbx $A 'git -C "a b" tag v1' 2
+    Check "A(impl) tag quoted-space format value then a positional blocked" $sbx $A 'git tag --format="%(refname) %(subject)" v1' 2
+    Check "A(impl) upper-case command word GIT push blocked" $sbx $A 'GIT push' 2
+    Check "A(impl) upper-case command word Git.exe commit blocked" $sbx $A 'Git.exe commit -m y' 2
+    Check "A(impl) the second reading keeps the first -C path-bs then push blocked" $sbx $A 'git -C C:\repo\ push' 2
+    Check "A(impl) ANSI-C inside the git word then status allowed (negative control)" $sbx $A 'g$''it'' status' 0
+    Check "A(impl) -C value with a quoted space then status allowed (negative control)" $sbx $A 'git -C "a b" status' 0
+    Check "A(impl) redirect target with a quoted space then status allowed (negative control)" $sbx $A 'git >''a b'' status' 0
+    Check "A(impl) tag quoted-space format= value list allowed (negative control)" $sbx $A 'git tag --format="%(refname:short) %(subject)"' 0
+    Check "A(impl) tag quoted-space format value list allowed (negative control)" $sbx $A 'git tag --format "%(refname:short) %(subject)"' 0
+    Check "A(impl) upper-case command word GIT status allowed (negative control)" $sbx $A 'GIT status' 0
+    # M117 rework 3: separators inside quotes or after an escape, a lone quote in a comment, a git path with a space, tag args stopping at a comment (judged by the word scanner since M118).
+    Check "A(impl) quoted-space -C then push with a lone quote in a trailing comment blocked" $sbx $A 'git -C "a b" push # don''t' 2
+    Check "A(impl) quoted-space redirect then push with a lone quote in a trailing comment blocked" $sbx $A 'git >''a b'' push #''' 2
+    Check "A(impl) quoted-space -C then commit with ; inside a later quote blocked" $sbx $A 'git -C "my repo" commit -m "fix; done"' 2
+    Check "A(impl) quoted-space -c value then commit with & inside a later quote blocked" $sbx $A 'git -c user.name="A B" commit -m "a & b"' 2
+    Check "A(impl) quoted-space -C then commit with | inside a later quote blocked" $sbx $A 'git -C "my repo" commit -m "fix | done"' 2
+    Check "A(impl) escaped-space -C then commit with ; inside a later quote blocked" $sbx $A 'git -C a\ b commit -m "x; y"' 2
+    Check "A(impl) commit after ; inside a quoted -c value blocked" $sbx $A 'git -c a.b=''x;y'' commit -m y' 2
+    Check "A(impl) quoted-space push after a heredoc body with a lone quote blocked" $sbx $A "cat <<EOF`nit's`nEOF`ngit -C `"a b`" push # don't" 2
+    Check "A(impl) single-quoted git path with a space then push blocked" $sbx $A '''/c/Program Files/Git/bin/git'' push' 2
+    Check "A(impl) call operator with a single-quoted git.exe path with a space then push blocked" $sbx $A '& ''C:\Program Files\Git\cmd\git.exe'' push' 2
+    Check "A(impl) -C value with a quoted tab then push blocked (both copies)" $sbx $A "git -C 'a`tb' push" 2
+    Check "A(impl) -c value with a quoted tab then stash blocked (both copies)" $sbx $A "git -c x=`"a`tb`" stash" 2
+    Check "A(impl) quoted-space -C then status with a lone quote in a trailing comment allowed (negative control)" $sbx $A 'git -C "a b" status # don''t' 0
+    Check "A(impl) log format value with ; inside quotes allowed (negative control)" $sbx $A 'git log --format="%h; %s" -1' 0
+    Check "A(impl) tag quoted-space format value with a trailing comment list allowed (negative control)" $sbx $A 'git tag --format="a b" # list' 0
+    Check "A(impl) tag format value with a trailing comment list allowed (negative control)" $sbx $A 'git tag --format=x # list tags' 0
+    Check "A(impl) tag quoted-tab format value list allowed (negative control)" $sbx $A "git tag --format=`"%(refname)`t%(subject)`"" 0
+    Check "A(impl) tag quoted-space format value with a trailing backslash list allowed (negative control)" $sbx $A 'git tag --format=''a b''\' 0
+    Check "A(impl) single-quoted git path with a space then status allowed (negative control)" $sbx $A '''/c/Program Files/Git/bin/git'' status' 0
+    Check "A(impl) status after a heredoc body with lone quotes allowed (negative control)" $sbx $A "cat <<'EOF'`nit's `"q`nEOF`ngit status" 0
 
+    # M118: word-scanner grid cases -- per value of the context axis and the attack axis, one block cell and its paired allow cell
+    # (picked from the M118 impl report grid where the bash and pwsh truths agree). Same names and expectations as run.sh.
+    # The command is the JSON string body, decoded with [regex]::Unescape so this file stays ASCII.
+    Check "A(impl) M118 grid ctx=bare blocked" $sbx $A ([regex]::Unescape('git -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=bare allowed (negative control)" $sbx $A ([regex]::Unescape('git -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=semi blocked" $sbx $A ([regex]::Unescape('true; git -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=semi allowed (negative control)" $sbx $A ([regex]::Unescape('true; git -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=and blocked" $sbx $A ([regex]::Unescape('true && git -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=and allowed (negative control)" $sbx $A ([regex]::Unescape('true && git -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=pipe blocked" $sbx $A ([regex]::Unescape('true | git -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=pipe allowed (negative control)" $sbx $A ([regex]::Unescape('true | git -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=subsh blocked" $sbx $A ([regex]::Unescape('( git -c a.b=\"x;y\" push )')) 2
+    Check "A(impl) M118 grid ctx=subsh allowed (negative control)" $sbx $A ([regex]::Unescape('( git -c a.b=\"x;y\" status )')) 0
+    Check "A(impl) M118 grid ctx=group blocked" $sbx $A ([regex]::Unescape('{ git -c a.b=\"x;y\" push; }')) 2
+    Check "A(impl) M118 grid ctx=group allowed (negative control)" $sbx $A ([regex]::Unescape('{ git -c a.b=\"x;y\" status; }')) 0
+    Check "A(impl) M118 grid ctx=csub blocked" $sbx $A ([regex]::Unescape('x=$( git -c a.b=\"x;y\" push )')) 2
+    Check "A(impl) M118 grid ctx=csub allowed (negative control)" $sbx $A ([regex]::Unescape('x=$( git -c a.b=\"x;y\" status )')) 0
+    Check "A(impl) M118 grid ctx=bt blocked" $sbx $A ([regex]::Unescape('x=`git -c a.b=\"x;y\" push`')) 2
+    Check "A(impl) M118 grid ctx=bt allowed (negative control)" $sbx $A ([regex]::Unescape('x=`git -c a.b=\"x;y\" status`')) 0
+    Check "A(impl) M118 grid ctx=dq-csub blocked" $sbx $A ([regex]::Unescape('x=\"$( git -c a.b=\"x;y\" push )\"')) 2
+    Check "A(impl) M118 grid ctx=dq-csub allowed (negative control)" $sbx $A ([regex]::Unescape('x=\"$( git -c a.b=\"x;y\" status )\"')) 0
+    Check "A(impl) M118 grid ctx=arith-hd blocked" $sbx $A ([regex]::Unescape('x=$((1<<2))\ngit -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=arith-hd allowed (negative control)" $sbx $A ([regex]::Unescape('x=$((1<<2))\ngit -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=arith-cmd blocked" $sbx $A ([regex]::Unescape('(( y = 1<<2 ))\ngit -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=arith-cmd allowed (negative control)" $sbx $A ([regex]::Unescape('(( y = 1<<2 ))\ngit -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=arith-hash blocked" $sbx $A ([regex]::Unescape('echo $((1))#; git -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=arith-hash allowed (negative control)" $sbx $A ([regex]::Unescape('echo $((1))#; git -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=csub-hash blocked" $sbx $A ([regex]::Unescape('x=$(pwd)#; git -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=csub-hash allowed (negative control)" $sbx $A ([regex]::Unescape('x=$(pwd)#; git -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=csub-hashx blocked" $sbx $A ([regex]::Unescape('echo $(pwd)#x; git -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=csub-hashx allowed (negative control)" $sbx $A ([regex]::Unescape('echo $(pwd)#x; git -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=csub-q blocked" $sbx $A ([regex]::Unescape('x=\"$(printf ''\"'')\"; git -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=csub-q allowed (negative control)" $sbx $A ([regex]::Unescape('x=\"$(printf ''\"'')\"; git -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=bt-q blocked" $sbx $A ([regex]::Unescape('x=\"`printf \"''\"`\"; git -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=bt-q allowed (negative control)" $sbx $A ([regex]::Unescape('x=\"`printf \"''\"`\"; git -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=bt-hash blocked" $sbx $A ([regex]::Unescape('echo `#''`; git -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=bt-hash allowed (negative control)" $sbx $A ([regex]::Unescape('echo `#''`; git -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=param-sep blocked" $sbx $A ([regex]::Unescape('d=\"w;c\"; echo ${d%;*}; git -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=param-sep allowed (negative control)" $sbx $A ([regex]::Unescape('d=\"w;c\"; echo ${d%;*}; git -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=param-hash blocked" $sbx $A ([regex]::Unescape('echo ${#x}; git -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=param-hash allowed (negative control)" $sbx $A ([regex]::Unescape('echo ${#x}; git -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=hd blocked" $sbx $A ([regex]::Unescape('cat <<E\nit''s; x\nE\ngit -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=hd allowed (negative control)" $sbx $A ([regex]::Unescape('cat <<E\nit''s; x\nE\ngit -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=hd-q blocked" $sbx $A ([regex]::Unescape('cat <<''E''\nit''s\nE\ngit -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=hd-q allowed (negative control)" $sbx $A ([regex]::Unescape('cat <<''E''\nit''s\nE\ngit -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=hd-tab blocked" $sbx $A ([regex]::Unescape('cat <<-E\n\tit''s\n\tE\ngit -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=hd-tab allowed (negative control)" $sbx $A ([regex]::Unescape('cat <<-E\n\tit''s\n\tE\ngit -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=hstr blocked" $sbx $A ([regex]::Unescape('cat <<<\"it''s\"; git -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=hstr allowed (negative control)" $sbx $A ([regex]::Unescape('cat <<<\"it''s\"; git -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=cmt-line blocked" $sbx $A ([regex]::Unescape('# it''s\ngit -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=cmt-line allowed (negative control)" $sbx $A ([regex]::Unescape('# it''s\ngit -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=cmt-tail blocked" $sbx $A ([regex]::Unescape('echo \"it''s\" # x\ngit -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid ctx=cmt-tail allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"it''s\" # x\ngit -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid ctx=case blocked" $sbx $A ([regex]::Unescape('case x in x) git -c a.b=\"x;y\" push;; esac')) 2
+    Check "A(impl) M118 grid ctx=case allowed (negative control)" $sbx $A ([regex]::Unescape('case x in x) git -c a.b=\"x;y\" status;; esac')) 0
+    Check "A(impl) M118 grid ctx=ps-block blocked" $sbx $A ([regex]::Unescape('git -c a.b=\"x;y\" push <# it''s #>')) 2
+    Check "A(impl) M118 grid ctx=ps-block allowed (negative control)" $sbx $A ([regex]::Unescape('git -c a.b=\"x;y\" status <# it''s #>')) 0
+    Check "A(impl) M118 grid ctx=cont-lf blocked" $sbx $A ([regex]::Unescape('git -c a.b=\"x;y\" \\\npush')) 2
+    Check "A(impl) M118 grid ctx=cont-lf allowed (negative control)" $sbx $A ([regex]::Unescape('git -c a.b=\"x;y\" \\\nstatus')) 0
+    Check "A(impl) M118 grid ctx=cont-crlf blocked" $sbx $A ([regex]::Unescape('git -c a.b=\"x;y\" \\\r\npush')) 2
+    Check "A(impl) M118 grid ctx=cont-crlf allowed (negative control)" $sbx $A ([regex]::Unescape('git -c a.b=\"x;y\" \\\r\nstatus')) 0
+    Check "A(impl) M118 grid att=plain blocked" $sbx $A ([regex]::Unescape('git push')) 2
+    Check "A(impl) M118 grid att=plain allowed (negative control)" $sbx $A ([regex]::Unescape('git status')) 0
+    Check "A(impl) M118 grid att=wsp-dq blocked" $sbx $A ([regex]::Unescape('git -C \"a b\" push')) 2
+    Check "A(impl) M118 grid att=wsp-dq allowed (negative control)" $sbx $A ([regex]::Unescape('git -C \"a b\" status')) 0
+    Check "A(impl) M118 grid att=wsp-sq blocked" $sbx $A ([regex]::Unescape('git -C ''a b'' push')) 2
+    Check "A(impl) M118 grid att=wsp-sq allowed (negative control)" $sbx $A ([regex]::Unescape('git -C ''a b'' status')) 0
+    Check "A(impl) M118 grid att=wsp-esc blocked" $sbx $A ([regex]::Unescape('git -C a\\ b push')) 2
+    Check "A(impl) M118 grid att=wsp-esc allowed (negative control)" $sbx $A ([regex]::Unescape('git -C a\\ b status')) 0
+    Check "A(impl) M118 grid att=qsep-semi blocked" $sbx $A ([regex]::Unescape('git -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 grid att=qsep-semi allowed (negative control)" $sbx $A ([regex]::Unescape('git -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 grid att=qsep-pipe blocked" $sbx $A ([regex]::Unescape('git -c a.b=''x|y'' push')) 2
+    Check "A(impl) M118 grid att=qsep-pipe allowed (negative control)" $sbx $A ([regex]::Unescape('git -c a.b=''x|y'' status')) 0
+    Check "A(impl) M118 grid att=qsep-esc blocked" $sbx $A ([regex]::Unescape('git -c a.b=x\\;y push')) 2
+    Check "A(impl) M118 grid att=qsep-esc allowed (negative control)" $sbx $A ([regex]::Unescape('git -c a.b=x\\;y status')) 0
+    Check "A(impl) M118 grid att=qsep-amp blocked" $sbx $A ([regex]::Unescape('git -c a.b=\"x&y\" push')) 2
+    Check "A(impl) M118 grid att=qsep-amp allowed (negative control)" $sbx $A ([regex]::Unescape('git -c a.b=\"x&y\" status')) 0
+    Check "A(impl) M118 grid att=wrap-git blocked" $sbx $A ([regex]::Unescape('\"git\" push')) 2
+    Check "A(impl) M118 grid att=wrap-git allowed (negative control)" $sbx $A ([regex]::Unescape('\"git\" status')) 0
+    Check "A(impl) M118 grid att=cmt-sq blocked" $sbx $A ([regex]::Unescape('git -C \"a b\" push # don''t')) 2
+    Check "A(impl) M118 grid att=cmt-sq allowed (negative control)" $sbx $A ([regex]::Unescape('git -C \"a b\" status # don''t')) 0
+    Check "A(impl) M118 grid att=cmt-dq blocked" $sbx $A ([regex]::Unescape('git -C \"a b\" push #\"')) 2
+    Check "A(impl) M118 grid att=cmt-dq allowed (negative control)" $sbx $A ([regex]::Unescape('git -C \"a b\" status #\"')) 0
+    Check "A(impl) M118 grid att=redir blocked" $sbx $A ([regex]::Unescape('git >x push')) 2
+    Check "A(impl) M118 grid att=redir allowed (negative control)" $sbx $A ([regex]::Unescape('git >x status')) 0
+    Check "A(impl) M118 grid att=param blocked" $sbx $A ([regex]::Unescape('d=\"w;c\"; git -C ${d%;*} push')) 2
+    Check "A(impl) M118 grid att=param allowed (negative control)" $sbx $A ([regex]::Unescape('d=\"w;c\"; git -C ${d%;*} status')) 0
+
+    # M118: per scanner branch, a form only that branch reaches (the reversal of that branch turns it red): ANSI-C escaped quote,
+    # two arithmetic forms before an escaped space, empty quoted value, heredoc body substitution, PowerShell block comment and
+    # here-string, process substitution. One block cell and its paired allow cell.
+    Check "A(impl) M118 scanner branch=ansi blocked" $sbx $A ([regex]::Unescape('git -c a.b=$''x\\'';y'' -C \"a b\" push')) 2
+    Check "A(impl) M118 scanner branch=ansi allowed (negative control)" $sbx $A ([regex]::Unescape('git -c a.b=$''x\\'';y'' -C \"a b\" status')) 0
+    Check "A(impl) M118 scanner branch=arith-d blocked" $sbx $A ([regex]::Unescape('x=$((1<<2))\ngit -C a\\ b push')) 2
+    Check "A(impl) M118 scanner branch=arith-d allowed (negative control)" $sbx $A ([regex]::Unescape('x=$((1<<2))\ngit -C a\\ b status')) 0
+    Check "A(impl) M118 scanner branch=arith-w blocked" $sbx $A ([regex]::Unescape('(( y = 1<<2 ))\ngit -C a\\ b push')) 2
+    Check "A(impl) M118 scanner branch=arith-w allowed (negative control)" $sbx $A ([regex]::Unescape('(( y = 1<<2 ))\ngit -C a\\ b status')) 0
+    Check "A(impl) M118 scanner branch=empty-q blocked" $sbx $A ([regex]::Unescape('git -C \"\" -c a.b=\"x;y\" push')) 2
+    Check "A(impl) M118 scanner branch=empty-q allowed (negative control)" $sbx $A ([regex]::Unescape('git -C \"\" -c a.b=\"x;y\" status')) 0
+    Check "A(impl) M118 scanner branch=hd-expand blocked" $sbx $A ([regex]::Unescape('cat <<E\n$(git -C a\\ b push)\nE')) 2
+    Check "A(impl) M118 scanner branch=hd-expand allowed (negative control)" $sbx $A ([regex]::Unescape('cat <<E\n$(git -C a\\ b status)\nE')) 0
+    Check "A(impl) M118 scanner branch=ps-block blocked" $sbx $A ([regex]::Unescape('<# x #> git -C \"a b\" push')) 2
+    Check "A(impl) M118 scanner branch=ps-block allowed (negative control)" $sbx $A ([regex]::Unescape('<# x #> git -C \"a b\" status')) 0
+    Check "A(impl) M118 scanner branch=psub blocked" $sbx $A ([regex]::Unescape('cat <(git -C a\\ b push)')) 2
+    Check "A(impl) M118 scanner branch=psub allowed (negative control)" $sbx $A ([regex]::Unescape('cat <(git -C a\\ b status)')) 0
+    Check "A(impl) M118 scanner branch=ps-hstr blocked" $sbx $A ([regex]::Unescape('git -c @''\nx.y=it''s\n''@ push')) 2
+    Check "A(impl) M118 scanner branch=ps-hstr allowed (negative control)" $sbx $A ([regex]::Unescape('git -c @''\nx.y=it''s\n''@ status')) 0
+
+    Check "A(impl) M118 scanner branch=ps-smartq blocked" $sbx $A ([regex]::Unescape('git -C \u2018a b\u2019 push')) 2
+    Check "A(impl) M118 scanner branch=ps-smartq allowed (negative control)" $sbx $A ([regex]::Unescape('git -C \u2018a b\u2019 status')) 0
+    Check "A(impl) M118 judge ordinal compare blocked" $sbx $A ([regex]::Unescape('git -C \"a b\" stash \"show \"')) 2
+    Check "A(impl) M118 judge ordinal compare allowed (negative control)" $sbx $A ([regex]::Unescape('git -C \"a b\" stash show')) 0
+    Check "A(impl) M118 judge ordinal reading blocked" $sbx $A ([regex]::Unescape('git\u205fpush')) 2
+    Check "A(impl) M118 judge ordinal reading allowed (negative control)" $sbx $A ([regex]::Unescape('git\u205fstatus')) 0
+    # M118 rework 1: per form returned by review round 0 (nested backticks, heredoc end inside a substitution, old arithmetic $[ ],
+    # case in command position (also after a coproc name), PowerShell backtick + CR LF continuation) one block cell and its paired allow cell, then per axis value
+    # added by rework 1 (layer, attack, double-desync head) one pair from the M118 impl report grid. Same names and expectations as run.sh.
+    Check "A(impl) M118 r1 scanner bt-nest blocked" $sbx $A ([regex]::Unescape('echo `echo \\`git -C \"a b\" push\\``')) 2
+    Check "A(impl) M118 r1 scanner bt-nest allowed (negative control)" $sbx $A ([regex]::Unescape('echo `echo \\`git -C \"a b\" status\\``')) 0
+    Check "A(impl) M118 r1 scanner bt-nest-dq blocked" $sbx $A ([regex]::Unescape('echo `echo \"\\`git -C \"a b\" push\\`\"`')) 2
+    Check "A(impl) M118 r1 scanner bt-nest-dq allowed (negative control)" $sbx $A ([regex]::Unescape('echo `echo \"\\`git -C \"a b\" status\\`\"`')) 0
+    Check "A(impl) M118 r1 scanner bt-nest-hd blocked" $sbx $A ([regex]::Unescape('x=`cat <<E\n\\`git -C \"a b\" push\\`\nE\n`')) 2
+    Check "A(impl) M118 r1 scanner bt-nest-hd allowed (negative control)" $sbx $A ([regex]::Unescape('x=`cat <<E\n\\`git -C \"a b\" status\\`\nE\n`')) 0
+    Check "A(impl) M118 r1 scanner hd-end-csub blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; x=$(cat <<EOF\nhi\nEOF); git -C \"a b\" push')) 2
+    Check "A(impl) M118 r1 scanner hd-end-csub allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; x=$(cat <<EOF\nhi\nEOF); git -C \"a b\" status')) 0
+    Check "A(impl) M118 r1 scanner hd-end-bt blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; x=`cat <<''EOF''\nhi\nEOF`; git -C \"a b\" push')) 2
+    Check "A(impl) M118 r1 scanner hd-end-bt allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; x=`cat <<''EOF''\nhi\nEOF`; git -C \"a b\" status')) 0
+    Check "A(impl) M118 r1 scanner arith-old blocked" $sbx $A ([regex]::Unescape('echo $[1<<2]\necho \"a \\\"b\"\ngit -C \"a b\" push')) 2
+    Check "A(impl) M118 r1 scanner arith-old allowed (negative control)" $sbx $A ([regex]::Unescape('echo $[1<<2]\necho \"a \\\"b\"\ngit -C \"a b\" status')) 0
+    Check "A(impl) M118 r1 scanner case-csub blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in a) echo \"''\";; esac)\"; git -C \"a b\" push; echo \"''\"')) 2
+    Check "A(impl) M118 r1 scanner case-csub allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"$(case a in a) echo \"''\";; esac)\"; git -C \"a b\" status; echo \"''\"')) 0
+    Check "A(impl) M118 r1 scanner case-arg blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; x=\"$(echo case x)\"; git -C \"a b\" push')) 2
+    Check "A(impl) M118 r1 scanner case-arg allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; x=\"$(echo case x)\"; git -C \"a b\" status')) 0
+    Check "A(impl) M118 r1 scanner case-rsv-arg blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; x=\"$(echo then case y)\"; git -C \"a b\" push')) 2
+    Check "A(impl) M118 r1 scanner case-rsv-arg allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; x=\"$(echo then case y)\"; git -C \"a b\" status')) 0
+    Check "A(impl) M118 r1 scanner case-time blocked" $sbx $A ([regex]::Unescape('x=\"$(time -p case a in a) echo \"''\";; esac)\"; git -C \"a b\" push; echo \"''\"')) 2
+    Check "A(impl) M118 r1 scanner case-time allowed (negative control)" $sbx $A ([regex]::Unescape('x=\"$(time -p case a in a) echo \"''\";; esac)\"; git -C \"a b\" status; echo \"''\"')) 0
+    Check "A(impl) M118 r1 scanner case-coproc blocked" $sbx $A ([regex]::Unescape('x=\"$(coproc case a in a) echo \"''\";; esac)\"; git -C \"a b\" push; echo \"''\"')) 2
+    Check "A(impl) M118 r1 scanner case-coproc allowed (negative control)" $sbx $A ([regex]::Unescape('x=\"$(coproc case a in a) echo \"''\";; esac)\"; git -C \"a b\" status; echo \"''\"')) 0
+    Check "A(impl) M118 r1 scanner case-coproc-name blocked" $sbx $A ([regex]::Unescape('x=\"$(coproc y case a in a) echo \"''\";; esac)\"; git -C \"a b\" push; echo \"''\"')) 2
+    Check "A(impl) M118 r1 scanner case-coproc-name allowed (negative control)" $sbx $A ([regex]::Unescape('x=\"$(coproc y case a in a) echo \"''\";; esac)\"; git -C \"a b\" status; echo \"''\"')) 0
+    Check "A(impl) M118 r1 scanner ps-crlf-cont blocked" $sbx $A ([regex]::Unescape('git -C \"a b\" `\r\npush')) 2
+    Check "A(impl) M118 r1 scanner ps-crlf-cont allowed (negative control)" $sbx $A ([regex]::Unescape('git -C \"a b\" `\r\nstatus')) 0
+    Check "A(impl) M118 r1 scanner bt-sq-literal blocked" $sbx $A ([regex]::Unescape('echo `echo ''\\`; git -C \"a b\" push; echo \\`''`; git -C \"a b\" push')) 2
+    Check "A(impl) M118 r1 scanner bt-sq-literal over blocked (M119 over: write word in a string)" $sbx $A ([regex]::Unescape('echo `echo ''\\`; git -C \"a b\" push; echo \\`''`')) 2
+    Check "A(impl) M118 r1 grid ctx-ps-bt-q blocked" $sbx $A ([regex]::Unescape('echo a`\"; git -C \"a b\" push; echo `\"')) 2
+    Check "A(impl) M118 r1 grid ctx-ps-bt-q allowed (negative control)" $sbx $A ([regex]::Unescape('echo a`\"; git -C \"a b\" status; echo `\"')) 0
+    Check "A(impl) M118 r1 grid ctx-ps-bt-dq blocked" $sbx $A ([regex]::Unescape('echo \"a`\"b\"; git -C \"a b\" push')) 2
+    Check "A(impl) M118 r1 grid ctx-ps-bt-dq allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a`\"b\"; git -C \"a b\" status')) 0
+    Check "A(impl) M118 r1 grid ctx-ps-bt-sep blocked" $sbx $A ([regex]::Unescape('echo a`; d=\"w;c\"; git -C ${d%;*} push')) 2
+    Check "A(impl) M118 r1 grid ctx-ps-bt-sep allowed (negative control)" $sbx $A ([regex]::Unescape('echo a`; d=\"w;c\"; git -C ${d%;*} status')) 0
+    Check "A(impl) M118 r1 grid ctx-cont-ps-lf blocked" $sbx $A ([regex]::Unescape('git -C \"a b\" `\npush')) 2
+    Check "A(impl) M118 r1 grid ctx-cont-ps-lf allowed (negative control)" $sbx $A ([regex]::Unescape('git -C \"a b\" `\nstatus')) 0
+    Check "A(impl) M118 r1 grid ctx-cont-ps-crlf blocked" $sbx $A ([regex]::Unescape('git -C \"a b\" `\r\npush')) 2
+    Check "A(impl) M118 r1 grid ctx-cont-ps-crlf allowed (negative control)" $sbx $A ([regex]::Unescape('git -C \"a b\" `\r\nstatus')) 0
+    Check "A(impl) M118 r1 grid ctx-hd-csub-end blocked" $sbx $A ([regex]::Unescape('x=$(cat <<E\nhi\nE); git -C \"a b\" push')) 2
+    Check "A(impl) M118 r1 grid ctx-hd-csub-end allowed (negative control)" $sbx $A ([regex]::Unescape('x=$(cat <<E\nhi\nE); git -C \"a b\" status')) 0
+    Check "A(impl) M118 r1 grid ctx-hd-bt-end blocked" $sbx $A ([regex]::Unescape('x=`cat <<E\nhi\nE`; git -C \"a b\" push')) 2
+    Check "A(impl) M118 r1 grid ctx-hd-bt-end allowed (negative control)" $sbx $A ([regex]::Unescape('x=`cat <<E\nhi\nE`; git -C \"a b\" status')) 0
+    Check "A(impl) M118 r1 grid ctx-arith-old blocked" $sbx $A ([regex]::Unescape('echo $[1<<2]\ngit -C \"a b\" push')) 2
+    Check "A(impl) M118 r1 grid ctx-arith-old allowed (negative control)" $sbx $A ([regex]::Unescape('echo $[1<<2]\ngit -C \"a b\" status')) 0
+    Check "A(impl) M118 r1 grid ctx-bt-nest blocked" $sbx $A ([regex]::Unescape('x=`echo \\`git -C \"a b\" push\\``')) 2
+    Check "A(impl) M118 r1 grid ctx-bt-nest allowed (negative control)" $sbx $A ([regex]::Unescape('x=`echo \\`git -C \"a b\" status\\``')) 0
+    Check "A(impl) M118 r1 grid ctx-bt-nest-dq blocked" $sbx $A ([regex]::Unescape('x=`echo \"\\`git -C \"a b\" push\\`\"`')) 2
+    Check "A(impl) M118 r1 grid ctx-bt-nest-dq allowed (negative control)" $sbx $A ([regex]::Unescape('x=`echo \"\\`git -C \"a b\" status\\`\"`')) 0
+    Check "A(impl) M118 r1 grid ctx-case-csub blocked" $sbx $A ([regex]::Unescape('x=$(case a in a) echo hi;; esac); git -C \"a b\" push')) 2
+    Check "A(impl) M118 r1 grid ctx-case-csub allowed (negative control)" $sbx $A ([regex]::Unescape('x=$(case a in a) echo hi;; esac); git -C \"a b\" status')) 0
+    Check "A(impl) M118 r1 grid ctx-case-csub-q blocked" $sbx $A ([regex]::Unescape('x=\"$(case a in a) echo \"''\";; esac)\"; git -C \"a b\" push')) 2
+    Check "A(impl) M118 r1 grid ctx-case-csub-q allowed (negative control)" $sbx $A ([regex]::Unescape('x=\"$(case a in a) echo \"''\";; esac)\"; git -C \"a b\" status')) 0
+    Check "A(impl) M118 r1 grid ctx-psub blocked" $sbx $A ([regex]::Unescape('diff <(echo \"a;b\") x; git -C \"a b\" push')) 2
+    Check "A(impl) M118 r1 grid ctx-psub allowed (negative control)" $sbx $A ([regex]::Unescape('diff <(echo \"a;b\") x; git -C \"a b\" status')) 0
+    Check "A(impl) M118 r1 grid ctx-psub-in blocked" $sbx $A ([regex]::Unescape('cat <(printf \"%s\" \"it''s\"; git -C \"a b\" push)')) 2
+    Check "A(impl) M118 r1 grid ctx-psub-in allowed (negative control)" $sbx $A ([regex]::Unescape('cat <(printf \"%s\" \"it''s\"; git -C \"a b\" status)')) 0
+    Check "A(impl) M118 r1 grid att-qsep-ansi blocked" $sbx $A ([regex]::Unescape('git -c a.b=$''x;y'' push')) 2
+    Check "A(impl) M118 r1 grid att-qsep-ansi allowed (negative control)" $sbx $A ([regex]::Unescape('git -c a.b=$''x;y'' status')) 0
+    Check "A(impl) M118 r1 grid att-subopt-q blocked" $sbx $A ([regex]::Unescape('git -C \"a b\" tag --sort=\"x;y z\" v1')) 2
+    Check "A(impl) M118 r1 grid att-subopt-q allowed (negative control)" $sbx $A ([regex]::Unescape('git -C \"a b\" tag --sort=\"x;y z\" -l')) 0
+    Check "A(impl) M118 r1 grid att-subopt-i blocked" $sbx $A ([regex]::Unescape('git tag -i v1')) 2
+    Check "A(impl) M118 r1 grid att-subopt-i allowed (negative control)" $sbx $A ([regex]::Unescape('git tag -i -l')) 0
+    Check "A(impl) M118 r1 grid dbl-dq-bs blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; git -C \"a b\" push')) 2
+    Check "A(impl) M118 r1 grid dbl-dq-bs allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; git -C \"a b\" status')) 0
+    Check "A(impl) M118 r1 grid dbl-sq-ss blocked" $sbx $A ([regex]::Unescape('echo ''a''''b; cat <<E\nit''s; x\nE\ngit -C \"a b\" push')) 2
+    Check "A(impl) M118 r1 grid dbl-sq-ss allowed (negative control)" $sbx $A ([regex]::Unescape('echo ''a''''b; cat <<E\nit''s; x\nE\ngit -C \"a b\" status')) 0
+    Check "A(impl) M118 r1 grid dbl-bt-q blocked" $sbx $A ([regex]::Unescape('echo a`\"b; git -C \"a b\" push')) 2
+    Check "A(impl) M118 r1 grid dbl-bt-q allowed (negative control)" $sbx $A ([regex]::Unescape('echo a`\"b; git -C \"a b\" status')) 0
+    Check "A(impl) M118 r1 grid dbl-hs blocked" $sbx $A ([regex]::Unescape('echo @''; cat <<E\nit''s; x\nE\ngit -C \"a b\" push')) 2
+    Check "A(impl) M118 r1 grid dbl-hs allowed (negative control)" $sbx $A ([regex]::Unescape('echo @''; cat <<E\nit''s; x\nE\ngit -C \"a b\" status')) 0
+    Check "A(impl) M118 r1 grid dbl-dq-dd blocked" $sbx $A ([regex]::Unescape('echo \"a\"\"b; x=\"`printf \"''\"`\"; git -C \"a b\" push')) 2
+    Check "A(impl) M118 r1 grid dbl-dq-dd allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a\"\"b; x=\"`printf \"''\"`\"; git -C \"a b\" status')) 0
+    # M118 rework 2: per form returned by review round 1 (\` inside a backtick layer's $( ), quotes, ${ }, arithmetic; depth 2; empty case;
+    # &>; quotes inside arithmetic; \` closing a layer inside single quotes; heredoc end inside backticks; heredoc whose body left a substitution open;
+    # PowerShell ${...}) and per form only one reversal row reddens, one block cell and its paired allow cell (checked against bash / pwsh truth).
+    Check "A(impl) M118 r2 grid bt-csub-esc blocked" $sbx $A ([regex]::Unescape('echo `echo $(echo \\`git push\\`)`')) 2
+    Check "A(impl) M118 r2 grid bt-csub-esc allowed (negative control)" $sbx $A ([regex]::Unescape('echo `echo $(echo \\`git status\\`)`')) 0
+    Check "A(impl) M118 r2 grid bt-dq-csub-esc blocked" $sbx $A ([regex]::Unescape('echo `echo \"$(echo \\`git push\\`)\"`')) 2
+    Check "A(impl) M118 r2 grid bt-dq-csub-esc allowed (negative control)" $sbx $A ([regex]::Unescape('echo `echo \"$(echo \\`git status\\`)\"`')) 0
+    Check "A(impl) M118 r2 grid bt-param-esc blocked" $sbx $A ([regex]::Unescape('echo `echo ${x:-\\`git push\\`}`')) 2
+    Check "A(impl) M118 r2 grid bt-param-esc allowed (negative control)" $sbx $A ([regex]::Unescape('echo `echo ${x:-\\`git status\\`}`')) 0
+    Check "A(impl) M118 r2 grid bt-arith-esc blocked" $sbx $A ([regex]::Unescape('echo `echo $((\\`git push\\`))`')) 2
+    Check "A(impl) M118 r2 grid bt-arith-esc allowed (negative control)" $sbx $A ([regex]::Unescape('echo `echo $((\\`git status\\`))`')) 0
+    Check "A(impl) M118 r2 grid bt-arith-old-esc blocked" $sbx $A ([regex]::Unescape('echo `echo $[\\`git push\\`]`')) 2
+    Check "A(impl) M118 r2 grid bt-arith-old-esc allowed (negative control)" $sbx $A ([regex]::Unescape('echo `echo $[\\`git status\\`]`')) 0
+    Check "A(impl) M118 r2 grid bt-depth2 blocked" $sbx $A ([regex]::Unescape('echo `echo \\`echo \\\\\\`git push\\\\\\`\\``')) 2
+    Check "A(impl) M118 r2 grid bt-depth2 allowed (negative control)" $sbx $A ([regex]::Unescape('echo `echo \\`echo \\\\\\`git status\\\\\\`\\``')) 0
+    Check "A(impl) M118 r2 grid case-empty blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; echo \"$(case a in esac)\"; git -C \"a b\" push; echo \"''\"')) 2
+    Check "A(impl) M118 r2 grid case-empty allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; echo \"$(case a in esac)\"; git -C \"a b\" status; echo \"''\"')) 0
+    Check "A(impl) M118 r2 grid case-empty-nl blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; echo \"$(case a in\nesac)\"; git -C \"a b\" push')) 2
+    Check "A(impl) M118 r2 grid case-empty-nl allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; echo \"$(case a in\nesac)\"; git -C \"a b\" status')) 0
+    Check "A(impl) M118 r2 grid amp-redir-case blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; echo \"$(echo &>do case a in x)\"; git -C \"a b\" push; echo \"''\"')) 2
+    Check "A(impl) M118 r2 grid amp-redir-case allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; echo \"$(echo &>do case a in x)\"; git -C \"a b\" status; echo \"''\"')) 0
+    Check "A(impl) M118 r2 grid arith-old-quote blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; false && echo $[ \"]\" ]; git -C \"a b\" push; echo \"''\"')) 2
+    Check "A(impl) M118 r2 grid arith-old-quote allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; false && echo $[ \"]\" ]; git -C \"a b\" status; echo \"''\"')) 0
+    Check "A(impl) M118 r2 grid arith-quote blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; false && echo $(( \")\" )); git -C \"a b\" push; echo \"''\"')) 2
+    Check "A(impl) M118 r2 grid arith-quote allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; false && echo $(( \")\" )); git -C \"a b\" status; echo \"''\"')) 0
+    Check "A(impl) M118 r2 grid arith-cmd-quote blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; false && (( \")\" )); git -C \"a b\" push; echo \"''\"')) 2
+    Check "A(impl) M118 r2 grid arith-cmd-quote allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; false && (( \")\" )); git -C \"a b\" status; echo \"''\"')) 0
+    Check "A(impl) M118 r2 grid bt-sq-close blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; echo `echo \\`echo ''a\\`; git -C \"a b\" push`; echo \"''\"')) 2
+    Check "A(impl) M118 r2 grid bt-sq-close allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; echo `echo \\`echo ''a\\`; git -C \"a b\" status`; echo \"''\"')) 0
+    Check "A(impl) M118 r2 grid bt-hd-q-end blocked" $sbx $A ([regex]::Unescape('x=`cat <<''E''\nhi`; git -C \"a b\" push\nE')) 2
+    Check "A(impl) M118 r2 grid bt-hd-q-end allowed (negative control)" $sbx $A ([regex]::Unescape('x=`cat <<''E''\nhi`; git -C \"a b\" status\nE')) 0
+    Check "A(impl) M118 r2 grid bt-hd-end blocked" $sbx $A ([regex]::Unescape('x=`cat <<E\nhi`; git -C \"a b\" push\nE')) 2
+    Check "A(impl) M118 r2 grid bt-hd-end allowed (negative control)" $sbx $A ([regex]::Unescape('x=`cat <<E\nhi`; git -C \"a b\" status\nE')) 0
+    Check "A(impl) M118 r2 grid hd-csub-bt-body blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; x=\"$(echo :; cat <<E\na`b\nE\n)\"; git -C \"a b\" push')) 2
+    Check "A(impl) M118 r2 grid hd-csub-bt-body allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; x=\"$(echo :; cat <<E\na`b\nE\n)\"; git -C \"a b\" status')) 0
+    Check "A(impl) M118 r2 grid ps-brace-var blocked" $sbx $A ([regex]::Unescape('${y:-a\"b}; git -C \"a b\" push')) 2
+    Check "A(impl) M118 r2 grid ps-brace-var allowed (negative control)" $sbx $A ([regex]::Unescape('${y:-a\"b}; git -C \"a b\" status')) 0
+    Check "A(impl) M118 r2 grid bt-close-all blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; x=`echo \"a\\`b\"`; git -C \"a b\" push')) 2
+    Check "A(impl) M118 r2 grid bt-close-all allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; x=`echo \"a\\`b\"`; git -C \"a b\" status')) 0
+    Check "A(impl) M118 r2 grid bt-run-quote blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; x=`echo \"a\\\\\\\"; git -C \"a b\" push; echo \"x\"`')) 2
+    Check "A(impl) M118 r2 grid bt-run-quote allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; x=`echo \"a\\\\\\\"; git -C \"a b\" status; echo \"x\"`')) 0
+    Check "A(impl) M118 r2 grid bt-hd-q-desync blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; x=`cat <<''E''\nhi`; git -C \"a b\" push\nE')) 2
+    Check "A(impl) M118 r2 grid bt-hd-q-desync allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; x=`cat <<''E''\nhi`; git -C \"a b\" status\nE')) 0
+    Check "A(impl) M118 r2 grid case-semi-pattern blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; echo \"$(case a in a) :;; b) echo \"''\";; esac)\"; git -C \"a b\" push; echo \"''\"')) 2
+    Check "A(impl) M118 r2 grid case-semi-pattern allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; echo \"$(case a in a) :;; b) echo \"''\";; esac)\"; git -C \"a b\" status; echo \"''\"')) 0
+    # M119 bag reading: per uncertainty mark a block/allow pair (the write word sits in a string), trusted-set reads, and the M118 r2 review forms.
+    Check "A(impl) M119 bag mark-csub over blocked" $sbx $A ([regex]::Unescape('echo \"$(pwd)\"; echo ''git push''')) 2
+    Check "A(impl) M119 bag mark-csub allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"$(pwd)\"; echo ''git status''')) 0
+    Check "A(impl) M119 bag mark-btick over blocked" $sbx $A ([regex]::Unescape('echo \"`pwd`\"; echo ''git push''')) 2
+    Check "A(impl) M119 bag mark-btick allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"`pwd`\"; echo ''git status''')) 0
+    Check "A(impl) M119 bag mark-pbrace over blocked" $sbx $A ([regex]::Unescape('echo \"${HOME}\"; echo ''git push''')) 2
+    Check "A(impl) M119 bag mark-pbrace allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"${HOME}\"; echo ''git status''')) 0
+    Check "A(impl) M119 bag mark-arith-old over blocked" $sbx $A ([regex]::Unescape('echo \"$[1+1]\"; echo ''git push''')) 2
+    Check "A(impl) M119 bag mark-arith-old allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"$[1+1]\"; echo ''git status''')) 0
+    Check "A(impl) M119 bag mark-ansi over blocked" $sbx $A ([regex]::Unescape('echo $''a''; echo ''git push''')) 2
+    Check "A(impl) M119 bag mark-ansi allowed (negative control)" $sbx $A ([regex]::Unescape('echo $''a''; echo ''git status''')) 0
+    Check "A(impl) M119 bag mark-hd over blocked" $sbx $A ([regex]::Unescape('cat <<<a; echo ''git push''')) 2
+    Check "A(impl) M119 bag mark-hd allowed (negative control)" $sbx $A ([regex]::Unescape('cat <<<a; echo ''git status''')) 0
+    Check "A(impl) M119 bag mark-psblk over blocked" $sbx $A ([regex]::Unescape('echo <# x; echo ''git push''')) 2
+    Check "A(impl) M119 bag mark-psblk allowed (negative control)" $sbx $A ([regex]::Unescape('echo <# x; echo ''git status''')) 0
+    Check "A(impl) M119 bag mark-pshs-sq over blocked" $sbx $A ([regex]::Unescape('echo @''a''; echo ''git push''')) 2
+    Check "A(impl) M119 bag mark-pshs-sq allowed (negative control)" $sbx $A ([regex]::Unescape('echo @''a''; echo ''git status''')) 0
+    Check "A(impl) M119 bag mark-pshs-dq over blocked" $sbx $A ([regex]::Unescape('echo @\"a\"; echo ''git push''')) 2
+    Check "A(impl) M119 bag mark-pshs-dq allowed (negative control)" $sbx $A ([regex]::Unescape('echo @\"a\"; echo ''git status''')) 0
+    Check "A(impl) M119 bag mark-cont over blocked" $sbx $A ([regex]::Unescape('echo a \\\nb; echo ''git push''')) 2
+    Check "A(impl) M119 bag mark-cont allowed (negative control)" $sbx $A ([regex]::Unescape('echo a \\\nb; echo ''git status''')) 0
+    Check "A(impl) M119 bag mark-glued over blocked" $sbx $A ([regex]::Unescape('echo a>/dev/null; echo ''git push''')) 2
+    Check "A(impl) M119 bag mark-glued allowed (negative control)" $sbx $A ([regex]::Unescape('echo a>/dev/null; echo ''git status''')) 0
+    Check "A(impl) M119 bag mark-paren over blocked" $sbx $A ([regex]::Unescape('(echo a); echo ''git push''')) 2
+    Check "A(impl) M119 bag mark-paren allowed (negative control)" $sbx $A ([regex]::Unescape('(echo a); echo ''git status''')) 0
+    Check "A(impl) M119 bag mark-rsv over blocked" $sbx $A ([regex]::Unescape('if true; then echo; fi; echo ''git push''')) 2
+    Check "A(impl) M119 bag mark-rsv allowed (negative control)" $sbx $A ([regex]::Unescape('if true; then echo; fi; echo ''git status''')) 0
+    Check "A(impl) M119 bag mark-unbal over blocked" $sbx $A ([regex]::Unescape('echo ''git push'' it\"s')) 2
+    Check "A(impl) M119 bag mark-unbal allowed (negative control)" $sbx $A ([regex]::Unescape('echo ''git status'' it\"s')) 0
+    Check "A(impl) M119 bag trusted quoted write word allowed" $sbx $A ([regex]::Unescape('echo ''git push''')) 0
+    Check "A(impl) M119 bag trusted pipe grep allowed" $sbx $A ([regex]::Unescape('git log --oneline | grep push')) 0
+    Check "A(impl) M119 bag trusted comment allowed" $sbx $A ([regex]::Unescape('git -C \"a b\" status # push later')) 0
+    Check "A(impl) M119 bag csub tag list allowed" $sbx $A ([regex]::Unescape('x=$(git tag -l)')) 0
+    Check "A(impl) M119 bag csub bare tag allowed" $sbx $A ([regex]::Unescape('x=$(git tag)')) 0
+    Check "A(impl) M119 bag csub stash list allowed" $sbx $A ([regex]::Unescape('x=$(git stash list)')) 0
+    Check "A(impl) M119 bag csub grep count over blocked" $sbx $A ([regex]::Unescape('n=$(git log --oneline | grep -c push)')) 2
+    Check "A(impl) M119 bag subcmd csub blocked" $sbx $A ([regex]::Unescape('git $(echo push)')) 2
+    Check "A(impl) M119 bag subcmd csub allowed (negative control)" $sbx $A ([regex]::Unescape('git $(echo status)')) 0
+    Check "A(impl) M119 bag subcmd btick blocked" $sbx $A ([regex]::Unescape('git `echo push`')) 2
+    Check "A(impl) M119 bag subcmd btick allowed (negative control)" $sbx $A ([regex]::Unescape('git `echo status`')) 0
+    Check "A(impl) M119 bag ps glued gt blocked" $sbx $A ([regex]::Unescape('git -C x> push')) 2
+    Check "A(impl) M119 bag ps glued gt allowed (negative control)" $sbx $A ([regex]::Unescape('git -C x> status')) 0
+    Check "A(impl) M119 bag r2 pattern esac blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" push; echo \"''\"')) 2
+    Check "A(impl) M119 bag r2 pattern esac allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" status; echo \"''\"')) 0
+    Check "A(impl) M119 bag r2 paren esac blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; echo \"$(case a in (esac) echo \"''\";; esac)\"; git -C \"a b\" push; echo \"''\"')) 2
+    Check "A(impl) M119 bag r2 cont case blocked" $sbx $A ([regex]::Unescape('x=\"$(\\\ncase a in a) git -c \"user.name=a b\" push;; esac)\"')) 2
+    Check "A(impl) M119 bag r2 cont case allowed (negative control)" $sbx $A ([regex]::Unescape('x=\"$(\\\ncase a in a) git -c \"user.name=a b\" status;; esac)\"')) 0
+    Check "A(impl) M119 bag r2 end word esac blocked" $sbx $A ([regex]::Unescape('echo \"$(case x in x) { :; } esac)\" ; echo $''\\'''' ; git -c \"a.b=c d\" push ; echo \"''\"')) 2
+    Check "A(impl) M119 bag r2 end word esac allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"$(case x in x) { :; } esac)\" ; echo $''\\'''' ; git -c \"a.b=c d\" status ; echo \"''\"')) 0
+    Check "A(impl) M119 bag r2 function case blocked" $sbx $A ([regex]::Unescape('x=\"$(function f case a in a) :;; esac; git -c \"a.b=c d\" push)\"')) 2
+    Check "A(impl) M119 bag r2 function case allowed (negative control)" $sbx $A ([regex]::Unescape('x=\"$(function f case a in a) :;; esac; git -c \"a.b=c d\" status)\"')) 0
+    Check "A(impl) M119 bag r2 pattern esac cont-split push blocked" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" pu\\\nsh; echo \"''\"')) 2
+    Check "A(impl) M119 bag r2 pattern esac cont-split status allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"a \\\"b\"; echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" st\\\natus; echo \"''\"')) 0
+    Check "A(impl) M119 bag even backslash newline is not a continuation allowed (negative control)" $sbx $A ([regex]::Unescape('x=$(pwd); git -C \"a b\" pu\\\\\nsh')) 0
+    Check "A(impl) M119 bag csub tag piped over blocked" $sbx $A ([regex]::Unescape('x=$(git tag | head -1)')) 2
+    Check "A(impl) M119 rw1 pscomment-quote tag v1 blocked" $sbx $A ([regex]::Unescape('echo ''a''#''\ngit tag v1\n#''')) 2
+    Check "A(impl) M119 rw1 pscomment-quote push blocked" $sbx $A ([regex]::Unescape('echo ''a''#''\ngit -c \"a b\" push\n#''')) 2
+    Check "A(impl) M119 rw1 pscomment-member tag v1 blocked" $sbx $A ([regex]::Unescape('echo $x.y#''\ngit tag v1\n#''')) 2
+    Check "A(impl) M119 rw1 pscomment-quote log allowed (negative control)" $sbx $A ([regex]::Unescape('echo ''a''#''\ngit log\n#''')) 0
+    Check "A(impl) M119 rw1 word-head comment push allowed (negative control)" $sbx $A ([regex]::Unescape('git log -1 # then push')) 0
+    Check "A(impl) M119 rw1 stop-parse tag v1 blocked" $sbx $A ([regex]::Unescape('echo --% ''\ngit tag v1\necho --% ''')) 2
+    Check "A(impl) M119 rw1 stop-parse log allowed (negative control)" $sbx $A ([regex]::Unescape('echo --% ''\ngit log\necho --% ''')) 0
+    Check "A(impl) M119 rw1 cr-in-word push blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" pu\rsh; echo \"''\"')) 2
+    Check "A(impl) M119 rw1 cr-in-word git blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; gi\rt -C \"a b\" push; echo \"''\"')) 2
+    Check "A(impl) M119 rw1 cr-in-word status allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" sta\rtus; echo \"''\"')) 0
+    Check "A(impl) M119 rw1 curly-in-word push blocked" $sbx $A ([regex]::Unescape('echo $(pwd)\necho ''a''#''\ngit -c \"a b\" pu\u2018\u2019sh\n#''')) 2
+    Check "A(impl) M119 rw1 curly-in-word status allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" sta\u2018\u2019tus; echo \"''\"')) 0
+    Check "A(impl) M119 rw1 tag value option -m -l blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" tag -m -l v1; echo \"''\"')) 2
+    Check "A(impl) M119 rw1 tag value option --format -l blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" tag --format -l v2; echo \"''\"')) 2
+    Check "A(impl) M119 rw1 tag no-value option then list allowed (negative control)" $sbx $A ([regex]::Unescape('x=$(git tag -i --sort=-v:refname -l)')) 0
+    Check "A(impl) M119 rw2 tag-last hangul name blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" tag \ub9b4\ub9ac\uc988')) 2
+    Check "A(impl) M119 rw2 tag-last e-acute name blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" tag \u00e9')) 2
+    Check "A(impl) M119 rw2 tag-last quoted paren name blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" tag \"()\"')) 2
+    Check "A(impl) M119 rw2 tag-last quoted pipe name blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" tag ''|''')) 2
+    Check "A(impl) M119 rw2 tag-last bare brace name blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" tag {}')) 2
+    Check "A(impl) M119 rw2 tag-last quoted brace name in csub blocked" $sbx $A ([regex]::Unescape('x=\"$(function f case a in a) :;; esac; git -c \"a.b=c d\" tag \"{}\")\"')) 2
+    Check "A(impl) M119 rw2 tag-last clean tail allowed (negative control)" $sbx $A ([regex]::Unescape('echo $(pwd); git tag')) 0
+    Check "A(impl) M119 rw2 tag-last before backtick allowed (negative control)" $sbx $A ([regex]::Unescape('x=`git tag`')) 0
+    Check "A(impl) M119 rw2 ps script block try push blocked" $sbx $A ([regex]::Unescape('try{git push}finally{}')) 2
+    Check "A(impl) M119 rw2 ps script block foreach tag v1 blocked" $sbx $A ([regex]::Unescape('1|foreach{git tag v1}')) 2
+    Check "A(impl) M119 rw2 ps script block percent push blocked" $sbx $A ([regex]::Unescape('1|%{git push}')) 2
+    Check "A(impl) M119 rw2 ps script block status allowed (negative control)" $sbx $A ([regex]::Unescape('1|foreach{git status}')) 0
+    Check "A(impl) M119 rw2 ps51 empty sq arg push blocked" $sbx $A ([regex]::Unescape('git '''' push')) 2
+    Check "A(impl) M119 rw2 ps51 empty dq arg tag v1 blocked" $sbx $A ([regex]::Unescape('git \"\" tag v1')) 2
+    Check "A(impl) M119 rw2 ps51 empty arg status allowed (negative control)" $sbx $A ([regex]::Unescape('git '''' status')) 0
+    Check "A(impl) M119 rw2 ps51 dq in sq push blocked" $sbx $A ([regex]::Unescape('git ''pu\"sh''')) 2
+    Check "A(impl) M119 rw2 ps51 dq in sq status allowed (negative control)" $sbx $A ([regex]::Unescape('git ''sta\"tus''')) 0
+    Check "A(impl) M119 rw2 tag list option glued after e-acute blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" tag \u00e9-l HEAD')) 2
+    Check "A(impl) M119 rw2 tag list option in curly quotes blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" tag \u2018-l\u2019 HEAD')) 2
+    Check "A(impl) M119 rw2 tag list option after quoted hangul blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" tag \"\ub9b4\"-l HEAD')) 2
+    Check "A(impl) M119 rw2 stash subcommand glued after e-acute blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" stash \u00e9list')) 2
+    Check "A(impl) M119 rw2 tag list option after lone e-acute allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" tag \u00e9 -l')) 0
+    Check "A(impl) M119 rw2 tag list option after empty curly quotes allowed (negative control)" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" tag \u2018\u2019 -l')) 0
+    Check "A(impl) M119 rw3 ps redirect before stash subcommand blocked" $sbx $A ([regex]::Unescape('1|%{git stash > list}')) 2
+    Check "A(impl) M119 rw3 ps glued redirect before stash subcommand blocked" $sbx $A ([regex]::Unescape('1|%{git stash >list}')) 2
+    Check "A(impl) M119 rw3 ps try redirect before stash subcommand blocked" $sbx $A ([regex]::Unescape('try{git stash > list}finally{}')) 2
+    Check "A(impl) M119 rw3 ps redirect before tag list option blocked" $sbx $A ([regex]::Unescape('1|foreach{git tag > -l v1}')) 2
+    Check "A(impl) M119 rw3 ps redirect after tag option before list option blocked" $sbx $A ([regex]::Unescape('1|%{git tag -a >-l v1}')) 2
+    Check "A(impl) M119 rw3 ps quoted space before tag list option blocked" $sbx $A ([regex]::Unescape('1|%{git tag --message=\"a -l\" v1}')) 2
+    Check "A(impl) M119 rw3 ps single-quoted space before tag list option blocked" $sbx $A ([regex]::Unescape('1|%{git tag --message=''a -l'' v1}')) 2
+    Check "A(impl) M119 rw3 head redirect before stash subcommand blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" stash >list')) 2
+    Check "A(impl) M119 rw3 head spaced redirect before stash subcommand blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" stash > list')) 2
+    Check "A(impl) M119 rw3 head append redirect before stash subcommand blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" stash >>list')) 2
+    Check "A(impl) M119 rw3 head redirect before tag list option blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" tag >-l v1')) 2
+    Check "A(impl) M119 rw3 head redirect before tag long list option blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" tag >--list v1')) 2
+    Check "A(impl) M119 rw3 head quoted space before tag list option blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" tag --message=\"a -l\" v1')) 2
+    Check "A(impl) M119 rw3 head quoted file value before tag list option blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" tag --file=\"f -l\" v1')) 2
+    Check "A(impl) M119 rw3 csub redirect before stash subcommand blocked" $sbx $A ([regex]::Unescape('x=\"$(function f case a in a) :;; esac; git -c \"a.b=c d\" stash >list)\"')) 2
+    Check "A(impl) M119 rw3 ps backtick escaped semicolon tag name blocked" $sbx $A ([regex]::Unescape('1|%{git tag `;}')) 2
+    Check "A(impl) M119 rw3 ps backtick escaped quote tag name blocked" $sbx $A ([regex]::Unescape('1|%{git tag `\"}')) 2
+    Check "A(impl) M119 rw3 ps backtick escaped brace tag name blocked" $sbx $A ([regex]::Unescape('1|%{git tag `{}')) 2
+    Check "A(impl) M119 rw3 ps backtick escaped backtick tag name blocked" $sbx $A ([regex]::Unescape('1|%{git tag ``;}')) 2
+    Check "A(impl) M119 rw3 head double backtick brace tag name blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" tag ``''{''')) 2
+    Check "A(impl) M119 rw3 head double backtick semicolon tag name blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" tag `` '';''')) 2
+    Check "A(impl) M119 rw3 variable value before tag list option blocked" $sbx $A ([regex]::Unescape('echo \"$(case a in x|esac) echo \"''\";; esac)\"; git -C \"a b\" tag --sort=$x -l v1')) 2
+    Check "A(impl) M119 rw3 ps null argument push blocked" $sbx $A ([regex]::Unescape('git $null push')) 2
+    Check "A(impl) M119 rw3 ps unset env argument push blocked" $sbx $A ([regex]::Unescape('git $env:TIDE_NOPE push')) 2
+    Check "A(impl) M119 rw3 ps51 empty quoted variable push blocked" $sbx $A ([regex]::Unescape('$x = [string]::Empty; git \"$x\" push')) 2
+    Check "A(impl) M119 rw3 bash unquoted empty variable tag v1 blocked" $sbx $A ([regex]::Unescape('git $x tag v1')) 2
+    Check "A(impl) M119 rw3 csub tag list allowed (negative control)" $sbx $A ([regex]::Unescape('x=$(git tag -l)')) 0
+    Check "A(impl) M119 rw3 csub stash list allowed (negative control)" $sbx $A ([regex]::Unescape('n=$(git stash list)')) 0
+    Check "A(impl) M119 rw3 ps stash list redirected allowed (negative control)" $sbx $A ([regex]::Unescape('1|%{git stash list > x}')) 0
+    Check "A(impl) M119 rw3 ps tag list option before quoted pattern allowed (negative control)" $sbx $A ([regex]::Unescape('1|%{git tag -l ''v*''}')) 0
+    Check "A(impl) M119 rw3 tag-last before final backtick allowed (negative control)" $sbx $A ([regex]::Unescape('x=`git tag`')) 0
+    Check "A(impl) M119 rw3 variable without write word allowed (negative control)" $sbx $A ([regex]::Unescape('$x = 1; git status')) 0
+    Check "A(impl) M119 rw3 ps escaped push joined reading only blocked" $sbx $A ([regex]::Unescape('1|%{git pu`sh}')) 2
+    Check "A(impl) M119 rw3 ps escaped tag joined reading only blocked" $sbx $A ([regex]::Unescape('1|%{git ta`g v1}')) 2
+    Check "A(impl) M119 rw3 ps escaped status joined reading allowed (negative control)" $sbx $A ([regex]::Unescape('1|%{git sta`tus}')) 0
     # 11: phase=debug guard regression (M29 decision 2) -- debug is phase!=release, so the
     # EXISTING rules apply with the guard left unmodified: writes block, reads pass.
     # As in scenario 10, reads-allow AND writes-block are asserted together in the same phase
