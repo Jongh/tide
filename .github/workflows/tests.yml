@@ -165,7 +165,7 @@ jobs:
           out=$(sh tests/guard-latency/measure.sh hooks/tide-guard.sh "" "65536 131072 262144 524288")
           echo "$out"
           cells=$(printf '%s\n' "$out" | grep -c '|' || true)
-          if [ "$cells" != 24 ]; then echo "expected 24 cells (6 forms x 4 sizes), got $cells"; exit 1; fi
+          if [ "$cells" != 56 ]; then echo "expected 56 cells (14 forms x 4 sizes -- M115 six, M117 added two, M118 four, M119 two), got $cells"; exit 1; fi
           if printf '%s\n' "$out" | grep -q 'want'; then echo "a cell's exit code differs from the expected one"; exit 1; fi
 
   # Cross-check the two jobs' harness sets. A harness with only one of the two runners is invisible

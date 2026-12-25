@@ -80,8 +80,9 @@ phase=$(head -n 1 "$phase_file" | tr -d '[:space:]')
 # release가 아닌 phase에서 git *쓰기* 서브커맨드만 차단한다(읽기는 통과 — 맥락 파악용).
 # verb(commit·tag·push·stash)는 git **서브커맨드 위치**에서만 본다 — git 뒤 전역 옵션(인자 소비형은
 # 그 인자까지)을 건너뛴 첫 비-옵션 토큰. 옵션 값(--grep=commit)·경로(HEAD:src/tag.rs)·복합
-# 서브커맨드 이름(commit-graph·cat-file commit)의 부분일치는 무시한다. tag는 읽기 옵션만/인자
-# 없음이면 목록(읽기), 쓰기 옵션이나 목록 옵션 없는 위치 인자(태그명)면 생성/삭제(쓰기).
+# 서브커맨드 이름(commit-graph·cat-file commit)의 부분일치는 무시한다. tag는 인자 없음이나 목록 옵션(git을 목록 모드에
+# 들게 하는 옵션뿐 — M117)과 함께면 목록(읽기), 쓰기 옵션이나 목록 옵션 없는 위치 인자(태그명)면 생성/삭제(쓰기).
+# 리다이렉트 토큰은 판정 자리에서 걷고, 한 낱말 안에서 닫힌 따옴표 · 역슬래시로 감싼 git · 서브커맨드는 푼 값으로 본다(M117).
 # stash는 list·show·create만 읽기이고 나머지 꼴은 stash 왕복(넣기·꺼내기·정리)이라 쓰기다(M113).
 # 세그먼트는 `&` `|` `;`, 줄바꿈으로 가르고(CR은 토큰 글자다 — 아래 세그먼트 반복 주석 · M114 리뷰 라운드 4 차단 1), 치환은 바깥 명령에서 자리표시로 걷어 그 안을 따로 보며, 토큰의 서브셸 · 묶음
 # 테두리는 벗긴 뒤 본다(M114). 한 세그먼트의 git 토큰은 모두 차례로 판정한다(M114 리뷰 라운드 6 차단 1). 걷어 낸 조각에 더해 걷지 않은 원문의 줄과 줄로 가르지 않은 원문도 판정해 하나라도 쓰기면 막는다. 원래 명령에 더해
@@ -110,13 +111,27 @@ phase=$(head -n 1 "$phase_file" | tr -d '[:space:]')
 # git 후보로 보지 않는다(리뷰 라운드 8 차단 2). 테두리만 있는 토큰(`{`)은 벗기면 빈 서브커맨드라 빈 값이 아니라 표지(`f`)로 찾았는지 가른다.
 # stash는 하위 서브커맨드로 가른다(M113 · #74) — list · show · create는 읽기, 인자 없음 · 옵션 시작 · 그 밖은 쓰기. 하위 서브커맨드의 원문 머리에
 # 테두리(`(` · `{` · `@(` · `[`)가 붙어 있으면 읽기로 보지 않는다(M114 재작업 8 — v2.75.0처럼 원문 토큰으로 가른다).
-# tag의 판정은 그 tag 뒤부터 리다이렉트(또는 세그먼트 끝)까지의 인자 전부로 한다 — 쓰기 옵션이 있거나, 위치 인자가 있고 목록 옵션이 없으면 쓰기.
+# tag의 판정은 그 tag 뒤부터 세그먼트 끝까지의 인자 전부로 한다(리다이렉트 토큰은 아래 주 블록이 이미 걷었다 — M117 · `#`로 시작하는 토큰부터는 주석이라 세지 않는다 — 재작업 3) — 쓰기 옵션이 있거나, 위치 인자가 있고 목록 옵션이 없으면 쓰기.
 # 그 범위의 갈래 셋(쓰기 옵션 · 목록 옵션 · 위치 인자)은 세그먼트마다 한 번, 오른쪽에서 왼쪽으로 쌓아 자리마다 둔다(M114 리뷰 라운드 7 차단 2 —
 # tag마다 끝까지 다시 읽던 판본은 tag 수 × 토큰 수가 들었다). 테두리를 벗겨야 옵션 꼴이나 리다이렉트 꼴이 되는 tag 인자는 위치 인자다(리뷰 라운드
 # 7 차단 1 — bash는 `git tag {-d,v1}`을 중괄호 확장으로 `git tag -d v1`로 실행한다 · 리뷰 라운드 8 차단 1 — bash는 `{>x}`를 낱말 `{`와
-# 리다이렉트로 읽는다). tag 인자의 갈래는 r 리다이렉트(판정 끝) · w 쓰기 옵션 · l 목록 옵션 · o 그 밖의 옵션 · p 위치 인자다.
+# 리다이렉트로 읽는다 — 아래 주 블록이 첫 `<` `>` 앞에서 잘라 `{`만 남긴다). tag 인자의 갈래는 w 쓰기 옵션 · l 목록 옵션 · v 값을 받는 옵션(`--sort` · `--format` ·
+# `--cleanup` — 다음 토큰은 그 값이라 o로 둔다) · o 그 밖의 옵션 · p 위치 인자다(M117). 목록 옵션은 git을 목록 모드에 들게 하는 옵션뿐이다 — `-i` · `--sort` 등은 o다.
+# 묶은 짧은 옵션은 글자를 왼쪽부터 읽어 쓰기 글자면 w, `n`(뒤는 그 값)이나 `l` `v`가 있으면 l이다(M117).
+# 리다이렉트(M117): 주 블록이 토큰을 가를 때 숫자 fd 머리 뒤 `<` `>`로 시작하는 토큰을 걷고(연산자만 있으면 다음 토큰까지), 낱말에 붙은 리다이렉트는
+# 첫 `<` `>` 앞에서 자르며 잘린 꼬리가 연산자뿐이면 다음 토큰도 건너뛴다. `>&` `<&` `&>` `>|`의 `&` `|`는 아래 분리 awk의 emit이 지운다(세그먼트 구분자가 아니다).
+# `<` `>`가 없는 세그먼트는 이 일을 건너뛴다. 이름 붙은 fd 머리(`{fd}>x`)는 숫자 fd 머리와 같다. 역슬래시 · 백틱 바로 뒤의 `<` `>`는 이스케이프된 글자라 리다이렉트가 아니다 —
+# 세 일(emit의 `&` `|` 지우기 · `rpos`의 자르기 · 꼬리 건너뛰기) 모두 그렇게 본다(M117 재작업 1 · 리뷰 차단 1).
+# 감싼 낱말(M117): `unq`는 한 낱말 안에서 닫힌 따옴표 · 역슬래시 · ANSI-C 따옴표(`$'…'` — 이스케이프 열은 해독하지 않고 역슬래시만 뗀다)를 푼다
+# (닫히지 않거나 끝이 홀로 선 역슬래시면 원문 · 256글자를 넘으면 풀지 않는다). git 자리(`gitat`)와 그 뒤 전역 옵션 · 서브커맨드 자리에서만 쓴다(옵션 자리는 M117 재작업 1). 세그먼트 앞검사는 `git` 낱말이나 그 사이에 따옴표 · 역슬래시 · `$`만 든 꼴(GRE — `g$'it'` · M117 재작업 2)을 대소문자 없이 본다(`git`이 없는 줄은 g · G가 없으면 정규식 없이 넘기고 — BusyBox 정규식은 묶음 안의 `$`로 눈에 띄게 느려졌다 — 소문자 앞검사에 걸리지 않은 줄은 대문자 G · I · T가 있을 때만 `tolower`로 한 번 더 본다). 대문자 G · I · T가 든 세그먼트에서만(`UP`) 소문자로 바꿔 git 낱말로 보이는 토큰을 `git`으로 고쳐 둔다(`nrm` — 옵션 값 · 위치 인자 자리의 `GIT`도 `git`이 되지만 판정은 같다). 줄마다 · 토큰마다 대소문자를 다루거나 정규식을 하나 더 돌리면, 또 토큰 배열을 함수 인자로 넘기면 BusyBox awk에서 x-lines · push-tail · quoted-git이 눈에 띄게 느려졌다(재작업 2 실측 — 그래서 `T`는 전역이고 `toks`가 그것을 채운다).
+# 명령 낱말 git은 대소문자를 가리지 않는다(`GIT push` — Windows · macOS 파일 시스템에서 실행된다 · ps1 사본과 같다 · M117 재작업 2).
+# 공백 든 경로의 git도 git 토큰이다(`isgit`은 공백을 기각하지 않는다 — `& 'C:\Program Files\Git\cmd\git.exe' push` · M117 재작업 3).
+# 두 모드(M118): 원래 읽기(`jdg`)에서는 `-v PM=1`로 돌아 tag 위치 인자만으로 선 쓰기를 곧장 막지 않고 `TP`로 남겨 END에서 `P`를 낸다 — 그 판단은
+# 아래 낱말 스캐너가 내린다. 스캐너 조각을 읽을 때는 `-v FIN=1`로 돈다 — 조각은 이미 따옴표가 풀리고 주석이 걷혔으므로 `unq` · tag 뒤 `#` 주석 규칙 ·
+# `rpos`의 이스케이프 건너뛰기를 쓰지 않고(따옴표 안 글자는 스캐너가 \004 · \005 · \006으로 가려 두었다) tag 위치 인자도 곧장 쓰기다.
 # `git` 낱말이 없는 세그먼트는 쓰기일 수 없다 — 토큰을 가르지 않는다(M114 리뷰 라운드 2 사소 4).
 judge_awk='
+BEGIN { QRE = "[\"\047\\\\]"; GRE = "g[\"\047\\\\$]*i[\"\047\\\\$]*t" }
 function strip(t,    e, p, c, q, np, k, pos) {
     e = length(t)
     if (!index("({@[", substr(t, 1, 1)) && !index(")}`\"", substr(t, e, 1))) return t
@@ -135,18 +150,74 @@ function strip(t,    e, p, c, q, np, k, pos) {
     return (p <= e) ? substr(t, p, e - p + 1) : ""
 }
 function isgit(t) { if (!index(t, "git")) return 0; return t == "git" || t == "git.exe" || t ~ /[\/\\]git$/ || t ~ /[\/\\]git\.exe$/ }
-function redir(t) { return t ~ /^(>|<|1>|2>|&>)/ }
-function tagcls(raw,    t) {
-    if (!index("-><12&({@[", substr(raw, 1, 1))) return "p"
+function unq(t,    n, k, c, s, o) {
+    n = length(t); if (n > 256) return t
+    o = ""; s = 0
+    for (k = 1; k <= n; k++) {
+        c = substr(t, k, 1)
+        if (s == 1) { if (c == "\047") s = 0; else o = o c; continue }
+        if (s == 3) { if (c == "\047") s = 0; else if (c == "\\" && k < n) { k++; o = o substr(t, k, 1) } else o = o c; continue }
+        if (s == 2) {
+            if (c == "\"") { s = 0; continue }
+            if (c == "\\" && k < n && index("\"\\$`", substr(t, k + 1, 1))) { k++; o = o substr(t, k, 1); continue }
+            o = o c; continue
+        }
+        if (c == "$" && k < n && index("\047\"", substr(t, k + 1, 1))) { k++; s = (substr(t, k, 1) == "\047") ? 3 : 2; continue }
+        if (c == "\047") { s = 1; continue }
+        if (c == "\"") { s = 2; continue }
+        if (c == "\\") { if (k >= n) return t; k++; o = o substr(t, k, 1); continue }
+        o = o c
+    }
+    return s ? t : o
+}
+function rpos(r,    k, n, c) {
+    n = length(r)
+    for (k = 1; k <= n; k++) {
+        c = substr(r, k, 1)
+        if (!FIN && (c == "\\" || c == "`")) { k++; continue }
+        if (c == "<" || c == ">") return k
+    }
+    return 0
+}
+function quoted(t) { return t ~ QRE }
+function gitat(r) {
+    if (index(r, "git") && isgit(strip(r))) return 1
+    return !FIN && quoted(r) && r ~ GRE && isgit(strip(unq(r)))
+}
+function nrm(n,    k) { for (k = 1; k <= n; k++) if ((index(T[k], "G") || index(T[k], "I") || index(T[k], "T")) && gitat(tolower(T[k]))) T[k] = "git" }
+function toks(R, m,    j, n, r, sk, e, q) {
+    n = 0; sk = 0
+    for (j = 1; j <= m; j++) {
+        r = R[j]; if (r == "") continue
+        if (sk) { sk = 0; continue }
+        if ((index(r, ">") || index(r, "<")) && (e = rpos(r))) {
+            if (r ~ /^([0-9]*|[{][A-Za-z_][A-Za-z0-9_]*[}])[<>]/) { if (r ~ /^([0-9]*|[{][A-Za-z_][A-Za-z0-9_]*[}])[<>]+$/) sk = 1; continue }
+            q = substr(r, e); r = substr(r, 1, e - 1)
+            if (q ~ /^[<>]+$/) sk = 1
+        }
+        T[++n] = r
+    }
+    return n
+}
+function tagcls(raw,    t, k, c, b) {
+    if (!index("-({@[", substr(raw, 1, 1))) return "p"
     t = strip(raw)
     if (t ~ /^-/ && raw !~ /^-/) return "p"
-    if (redir(t) && !redir(raw)) return "p"
-    if (redir(t)) return "r"
     if (index(" -a --annotate -s --sign -u --local-user -m --message -F --file -e --edit -f --force -d --delete --create-reflog ", " " t " ")) return "w"
     if (t ~ /^-[mFu]./) return "w"
-    if (index(" -l --list --contains --no-contains --points-at --merged --no-merged --column --no-column -i --ignore-case -v --verify --omit-empty ", " " t " ")) return "l"
+    if (index(" -l --list --contains --no-contains --points-at --merged --no-merged -v --verify ", " " t " ")) return "l"
     if (t == "-n" || t ~ /^-n[0-9]/) return "l"
-    if (t == "--sort" || t ~ /^--sort=/ || t == "--format" || t ~ /^--format=/) return "l"
+    if (t == "--sort" || t == "--format" || t == "--cleanup") return "v"
+    if (t ~ /^-[a-zA-Z][a-zA-Z0-9]/) {
+        b = 0
+        for (k = 2; k <= length(t); k++) {
+            c = substr(t, k, 1)
+            if (index("asfedmFu", c)) return "w"
+            if (c == "n") return "l"
+            if (c == "l" || c == "v") b = 1
+        }
+        return b ? "l" : "o"
+    }
     if (t ~ /^-/) return "o"
     return "p"
 }
@@ -154,10 +225,10 @@ function segw(n,    k, i, sb, f, t, tf, a, b, p, j, c) {
     k = 0; tf = 0
     while (k < n) {
         k++
-        if (!index(T[k], "git") || !isgit(strip(T[k]))) continue
+        if (!gitat(T[k])) continue
         i = k; sb = ""; f = 0
         while (i < n) {
-            i++; t = strip(T[i])
+            i++; t = strip(T[i]); if (!FIN && quoted(T[i])) t = strip(unq(T[i]))
             if (index(" -C -c --git-dir --work-tree --namespace --super-prefix --exec-path ", " " t " ")) { i++; continue }
             if (t ~ /^-/) continue
             sb = t; f = 1; break
@@ -174,11 +245,15 @@ function segw(n,    k, i, sb, f, t, tf, a, b, p, j, c) {
         }
         if (sb != "tag") continue
         if (!tf) {
+            for (j = 1; j <= n; j++) {
+                if (!FIN && substr(T[j], 1, 1) == "#") { for (; j <= n; j++) C[j] = "o"; break }
+                C[j] = tagcls(T[j])
+                if (C[j] == "v" && j < n) C[++j] = "o"
+            }
             a = 0; b = 0; p = 0
             for (j = n; j > 0; j--) {
-                c = tagcls(T[j])
+                c = C[j]
                 if (c == "p") p = 1
-                else if (c == "r") { a = 0; b = 0; p = 0 }
                 else if (c == "w") a = 1
                 else if (c == "l") b = 1
                 TF[j] = a * 4 + b * 2 + p
@@ -189,16 +264,451 @@ function segw(n,    k, i, sb, f, t, tf, a, b, p, j, c) {
         if (i > n) continue
         c = TF[i]
         if (c >= 4) return 1
-        if (c == 1) return 1
+        if (c == 1) { if (PM) TP = 1; else return 1 }
     }
     return 0
 }
 {
-    if (!index($0, "git") || seen[$0]++) next
-    m = split($0, R, " "); n = 0
-    for (j = 1; j <= m; j++) if (R[j] != "") T[++n] = R[j]
-    if (segw(n)) { print "W"; exit }
+    if (!index($0, "git")) {
+        if (!index($0, "g") && !index($0, "G")) next
+        if ($0 !~ GRE) { if (!index($0, "G") && !index($0, "I") && !index($0, "T")) next; if (tolower($0) !~ GRE) next }
+    }
+    if (seen[$0]++) next
+    m = split($0, R, " "); LT = index($0, ">") || index($0, "<"); UP = index($0, "G") || index($0, "I") || index($0, "T")
+    n = 0
+    if (!LT) { for (j = 1; j <= m; j++) if (R[j] != "") T[++n] = R[j] } else n = toks(R, m)
+    if (UP) nrm(n)
+    if (segw(n)) { print "W"; WD = 1; exit }
+}
+END { if (!WD && TP) print "P" }'
+
+# 낱말 스캐너(M118 — M117의 가린 읽기 · 덧읽기를 대신한다): 세그먼트 분리는 따옴표를 보지 않으므로, 명령을 bash 낱말 규칙으로 한 번 읽어
+# 판정이 볼 조각을 만든다. 작은따옴표 · 큰따옴표 · `$'…'` · `$"…"`를 풀고 그 안의 구분자는 \004, 공백 · 탭은 \005, 따옴표 · 리다이렉트 글자는 \006으로
+# 가린다(빈 따옴표 낱말도 \006 하나). `$( )` · 백틱 · `<( )` `>( )`는 저마다 새 조각(줄)으로 내고, `$(( ))` · 낱말 머리 `(( ))`는 `_A_`, `${ }`는 `_E_`로
+# 한 낱말이 된다(옛 산술 `$[ ]`도 `_A_`). 산술 셋 안의 따옴표 · 역슬래시는 `${ }`와 같이 괄호를 가린다(M118 재작업 2).
+# 백틱 겹(NB개)이 열려 있으면 bash처럼 본문 전체에서 겹마다 \\ · \` · \$의 역슬래시를 한 겹씩 푼다 — `$( )` · 따옴표 · `${ }` · 산술 · heredoc 본문
+# 안이어도 같다(M118 재작업 2). 역슬래시 m개 뒤의 백틱은 floor(m/2^i)가 짝수인 가장 작은 i로 가른다: i<NB면 i+1번째 겹과 그 안쪽을 모두
+# 닫고, i=NB면 가장 안쪽 글의 백틱이라 따옴표 밖 · 큰따옴표 · 치환 안에서 겹을 열며 작은따옴표 · 따옴표 친 heredoc 안에서는 글자다.
+# 명령 자리의 `case`는 단계를 센다(`case` 낱말 · 대상 · `in` · 패턴 자리) — 패턴 자리(`in` 뒤와 `;;` `;&` 뒤)에서는 `esac`만 낱말로 세고
+# 패턴을 닫는 `)`가 그 자리를 끝낸다(빈 `case … in esac`도 닫는다). 리다이렉트 대상 낱말과 `&>` 뒤는 명령 자리가 아니다(M118 재작업 2).
+# 낱말 머리의 `#`부터 줄 끝은 주석이고(백틱 안이면 겹을 닫는 백틱까지), 명령 자리의 `<<` `<<-`는 heredoc이라 본문을 버리되 끝 낱말을
+# 따옴표로 감싸지 않았으면 본문 안의 `$( )` · 백틱은 꺼낸다. 치환 안의 heredoc은 끝 낱말 바로 뒤에 그 치환을 닫는 `)` · 백틱이 붙은 줄에서도
+# 끝나고(M118 재작업 1), 백틱 안이면 끝 낱말을 감쌌어도 본문 줄의 백틱이 겹을 닫으며, 본문이 연 치환이 남아도 끝 낱말 줄에서 끝난다
+# (M118 재작업 2). 줄 끝의 홀로 선 역슬래시는 줄 잇기다. `PS=1`이면 PowerShell 낱말 규칙이다 — 백틱이
+# 이스케이프(줄 끝이면 줄 잇기)이고 `''` `""`는 따옴표 글자, `<# #>`는 블록 주석, 줄 끝 `@'` `@"`는 here-string(큰따옴표 꼴은 `$( )`를 꺼낸다)이며
+# `<<` · `$((` · `((` · `<(`는 없고 `${…}`는 짝 없는 `}`에서만 끝나는 변수 이름이다(M118 재작업 2). 특수 글자가 없는 줄은 그대로 낸다. CR은 들어오기 전에 \001로 바꿔 낱말 글자로 남긴다.
+# ps1 사본의 Get-Scan과 조각 단위로 같은 규칙이다(M118 T03 · 재작업 1 · 2 — 격자 전 칸을 두 모드에서 조각 단위로 대조했다. 칸 수는 M118 impl 보고서에 있다).
+scan_awk='
+BEGIN {
+    MK[";"] = "\004"; MK["&"] = "\004"; MK["|"] = "\004"; MK[" "] = "\005"; MK["\t"] = "\005"
+    MK["\047"] = "\006"; MK["\""] = "\006"; MK["<"] = "\006"; MK[">"] = "\006"; MK["`"] = "\006"
+    sp = 1; X[1] = "T"; OD = 1; CT[1] = "T"; CB = ""; CL = 0; KN[1] = 0; WS = 1; NO = 0; CPN = 1
+    RSV["then"] = RSV["do"] = RSV["else"] = RSV["elif"] = RSV["if"] = RSV["while"] = RSV["until"] = RSV["!"] = RSV["{"] = RSV["time"] = RSV["coproc"] = 1
+    SPRE = PS ? "[\\\\\047\"$`#<>(@]" : "[\\\\\047\"$`#<>(]"
+    URE = "\302[\205\240]|\341\232\200|\343\200\200|\342\201\237|\342\200[\200-\212\250\251\257]"
+    SQRE = "\342\200[\230-\233]"; DQRE = "\342\200[\234-\236]"
+}
+function put(c) { if (NO) return; CB = CB c; if (++CL >= 512) { K[OD, ++KN[OD]] = CB; CB = ""; CL = 0 } }
+function pm(c) { put((c in MK) ? MK[c] : c) }
+function flush(    i) { for (i = 1; i <= KN[OD]; i++) printf "%s", K[OD, i]; printf "%s\n", CB; KN[OD] = 0; CB = ""; CL = 0 }
+function opencmd(t) { SB[OD] = CB; SL[OD] = CL; SN[OD] = NO; SWK[OD] = WK; SCP[OD] = CPN; SCW[OD] = CPW; STM[OD] = TM; SRT[OD] = RT; OD++; CPN = 1; TM = 0; RT = 0; CT[OD] = t; if (t == "B") NB++; KN[OD] = 0; CB = ""; CL = 0; NO = 0; X[++sp] = t; PC[sp] = 0; CS[sp] = 0; CH[sp] = 0; WS = 1 }
+function closecmd() { flush(); if (CT[OD] == "B") NB--; OD--; CB = SB[OD]; CL = SL[OD]; NO = SN[OD]; WK = SWK[OD]; CPN = SCP[OD]; CPW = SCW[OD]; TM = STM[OD]; RT = SRT[OD]; sp--; WS = 0 }
+# popto(n): closes backtick layers until n are left, with every layer above them.
+function popto(n,    t) { while (NB > n) { t = X[sp]; if (t == "C" || t == "B") closecmd(); else { if (index("EMRHQ", t)) NO--; if (t == "H") NH = 0; sp-- } } }
+function hide(t) { X[++sp] = t; PC[sp] = 0; CS[sp] = 0; CH[sp] = 0; NO++ }
+function qpush(t) { X[++sp] = t; QW[sp] = WS; QN[sp] = KN[OD] * 512 + CL; WS = 0 }
+function qpop(k) { if (QW[sp] && !NO && KN[OD] * 512 + CL == QN[sp] && (k == M || index(" \t;&|", A[k + 1]))) put("\006"); sp-- }
+# command position after a word: a reserved word in command position keeps it, and so do the options of `time` (`time -p -- case …`)
+# and the one name word after `coproc` (`coproc y case …`). CH walks a counted `case` (M118 rework 2): 1 the `case` word, 2 the
+# subject, 3 `in`, 4 pattern position (after `in` and after `;;` `;&` `;;&`, until the pattern closing `)`) where only `esac` counts.
+function cpend(w) {
+    if (CH[sp] == 1 || CH[sp] == 2) { CH[sp]++; CPN = 0; return }
+    if (CH[sp] == 3) { CH[sp] = (w == "in") ? 4 : 0; CPN = 0; return }
+    if (CH[sp] == 4) { CPN = 0; return }
+    if (!CPW) { CPN = 0; TM = 0 } else if (w in RSV) { CPN = 1; TM = (w == "time") ? 1 : (w == "coproc") ? 2 : 0 } else if (TM == 1 && substr(w, 1, 1) == "-") CPN = 1; else if (TM == 2) { CPN = 1; TM = 0 } else { CPN = 0; TM = 0 }
+}
+function kw(k, w) { return substr(r, k, 4) == w && (k + 3 == M || index(" \t;&|()<>", A[k + 4])) }
+# word start: a redirect target (RT) is never in command position.
+function wstart(k) {
+    CPW = CPN; WK = k; CPN = 0
+    if (RT) { CPW = 0; RT = 0 }
+    if (CH[sp] == 2 || CH[sp] == 3) { CPW = 0; return }
+    if (CH[sp] == 4) { CPW = 0; if (kw(k, "esac") && CS[sp] > 0) { CS[sp]--; CH[sp] = 0 }; return }
+    if (CPW && substr(r, k, 4) == "case" && A[k + 4] != "" && index(" \t", A[k + 4])) { CS[sp]++; CH[sp] = 1 }
+    else if (CPW && kw(k, "esac") && CS[sp] > 0) CS[sp]--
+}
+# Backticks (M118 rework 2): bash takes one level of \\ \` \$ off the whole text of a backtick layer, whatever sits inside it.
+# btlv(m): with m backslashes before a backtick inside NB layers, the layer depth i at which that backtick is unescaped
+# (m / 2^i even) -- i < NB closes layer i+1 and everything inside it, i == NB is a backtick of the innermost text, -1 a literal.
+function btlv(m,    e, q) { e = m; for (q = 0; q <= NB; q++) { if (e % 2 == 0) return q; e = int(e / 2) }; return -1 }
+# btk(k, t): the backslash run or backtick at k inside NB >= 1 layers. A run before another character is cut to what the
+# innermost text keeps (\$ halves, other characters keep the odd one) and the caller reads on from the returned index;
+# a backtick is acted on here (BKD = 1, returns its index).
+function btk(k, t,    j, m, x, e, q, i) {
+    BKD = 0; j = k; while (j <= M && A[j] == "\\") j++
+    m = j - k; x = A[j]; BKE = j
+    if (x != "`") {
+        if (m == 0 || j > M) return k
+        e = m; for (q = 0; q < NB; q++) e = (x == "$") ? int(e / 2) : int((e + 1) / 2)
+        return j - e
+    }
+    BKD = 1; i = btlv(m)
+    if (i >= 0 && i < NB) { popto(i); return j }
+    if (i == NB && (index("TCBDEMR", t) || (t == "H" && !HQ))) { if (t != "H") put("_S_"); opencmd("B"); return j }
+    pm("`"); if (index("TCB", t)) WS = 0
+    return j
+}
+function dollar(k, inq,    d) {
+    d = A[k + 1]
+    if (d == "(") {
+        if (!PS && A[k + 2] == "(") { put("_A_"); hide("M"); return k + 2 }
+        put("_S_"); opencmd("C"); return k + 1
+    }
+    if (d == "{") { put("_E_"); hide("E"); return k + 1 }
+    if (!PS && d == "[") { put("_A_"); hide("R"); return k + 1 }
+    if (!inq && !PS && (d == "\047" || d == "\"")) { qpush(d == "\047" ? "A" : "D"); return k + 1 }
+    put("$"); return k
+}
+function hd(j,    d, t, c, q) {
+    t = 0; d = ""; q = 0
+    if (A[j] == "-") { t = 1; j++ }
+    while (A[j] == " " || A[j] == "\t") j++
+    while (j <= M) { c = A[j]; if (c == " " || c == "\t" || index(";&|<>()", c)) break; if (c == "\047" || c == "\"" || c == "\\") q = 1; else d = d c; j++ }
+    if (d != "") { NQ++; HD[NQ] = d; HT[NQ] = t; HE[NQ] = !q }
+}
+{
+    r = $0; st = 1; BKE = 0; HQ = 0
+    if (PS && (index(r, "\302") || index(r, "\341") || index(r, "\342") || index(r, "\343"))) gsub(URE, " ", r)
+    if (PS && index(r, "\342\200")) { gsub(SQRE, "\047", r); gsub(DQRE, "\"", r) }
+    t = X[sp]
+    # a heredoc ends on its delimiter line even inside a substitution its body opened (M118 rework 2)
+    if (NH && t != "H") {
+        for (q = sp; q > 1 && X[q] != "H"; q--) ;
+        if (X[q] == "H") {
+            u = r; sub(/\001$/, "", u); if (AT[HI]) sub(/^\t+/, "", u)
+            if (u == AD[HI]) { while (sp > q) { if (X[sp] == "C" || X[sp] == "B") closecmd(); else { if (index("EMRQ", X[sp])) NO--; sp-- } }; t = "H" }
+        }
+    }
+    if (t == "H") {
+        u = r; sub(/\001$/, "", u); if (AT[HI]) sub(/^\t+/, "", u)
+        if (u == AD[HI]) { HI++; if (HI > NH) { sp--; NO--; NH = 0 }; next }
+        if ((CT[OD] == "C" || CT[OD] == "B") && substr(u, 1, length(AD[HI]) + 1) == AD[HI] (CT[OD] == "C" ? ")" : "`")) {
+            sp--; NO--; NH = 0; st = length(r) - length(u) + length(AD[HI]) + 1; if (substr(r, length(r), 1) == "\001") st--
+        } else if (!AE[HI]) { if (!NB) next; HQ = 1 }
+    } else if (t == "Q") {
+        if (substr(r, 1, 2) == QT[sp] "@") { sp--; NO--; st = 3 }
+        else if (QT[sp] != "\"") next
+    } else if (sp == 1 && !NQ && !CL && !KN[1] && r !~ SPRE) { printf "%s\n", r; next }
+    M = split(r, A, ""); CONT = 0
+    if (!WS) WK = st
+    for (k = st; k <= M; k++) {
+        c = A[k]; t = X[sp]
+        if (!PS && NB && k >= BKE && (c == "\\" || c == "`") && t != "K" && t != "Q") {
+            if (WS && index("TCB", t)) { wstart(k); WS = 0 }
+            j = btk(k, t); if (BKD) { k = j; continue }
+            if (j > k) { k = j - 1; continue }
+        }
+        if (t == "T" || t == "C" || t == "B") {
+            if (c == " " || c == "\t") { if (!PS && !WS) cpend(substr(r, WK, k - WK)); put(c); WS = 1; continue }
+            if (!PS && WS && !index(";&|()<>", c)) wstart(k)
+            if ((!PS && c == "\\") || (PS && c == "`")) { if (k == M) { CONT = 1; break }; k++; pm(A[k]); WS = 0; continue }
+            if (c == "`") { put("_S_"); opencmd("B"); continue }
+            if (c == "\047") { qpush("S"); continue }
+            if (c == "\"") { qpush("D"); continue }
+            if (c == "$") { WS = 0; k = dollar(k, 0); continue }
+            if (c == "#") {
+                # a comment inside backticks ends at the first backtick that closes a layer
+                if (WS) {
+                    if (NB) {
+                        for (j = k + 1; j <= M; j++) if (A[j] == "\\" || A[j] == "`") { i = j; while (i <= M && A[i] == "\\") i++; if (A[i] == "`") { q = btlv(i - j); if (q >= 0 && q < NB) break }; j = i }
+                        if (j <= M) { k = j - 1; continue }
+                    }
+                    break
+                }
+                put(c); continue
+            }
+            if (c == "<") {
+                if (PS && A[k + 1] == "#") { X[++sp] = "K"; k++; continue }
+                if (!PS && A[k + 1] == "(") { put("_S_"); opencmd("C"); k++; continue }
+                if (!PS && A[k + 1] == "<") {
+                    if (A[k + 2] == "<") { put("<<<"); k += 2; WS = 1; RT = 1; continue }
+                    hd(k + 2); put("<<"); k++; WS = 1; RT = 1; continue
+                }
+                put(c); if (A[k + 1] == "&") k++; WS = 1; RT = 1; continue
+            }
+            if (c == ">") {
+                if (!PS && A[k + 1] == "(") { put("_S_"); opencmd("C"); k++; continue }
+                put(c); if (A[k + 1] == "&" || A[k + 1] == "|") k++; WS = 1; RT = 1; continue
+            }
+            if (c == "&") { if (A[k + 1] != ">") { put(c); CPN = 1; RT = 0 }; WS = 1; continue }
+            if (c == ";" || c == "|") {
+                put(c); WS = 1; CPN = 1; RT = 0
+                if (c == ";" && CS[sp] > 0 && (A[k + 1] == ";" || A[k + 1] == "&")) CH[sp] = 4
+                continue
+            }
+            if (c == "(") {
+                if (!PS && WS && A[k + 1] == "(") { put("_A_"); hide("M"); k++; continue }
+                if (t == "C" && CH[sp] != 4) PC[sp]++
+                put(c); WS = 1; CPN = 1; RT = 0; continue
+            }
+            if (c == ")") {
+                if (CH[sp] == 4) CH[sp] = 0
+                else if (t == "C") { if (PC[sp] > 0) PC[sp]--; else if (!CS[sp]) { closecmd(); continue } }
+                put(c); WS = 1; CPN = 1; RT = 0; continue
+            }
+            if (PS && c == "@" && k + 1 == M && (A[k + 1] == "\047" || A[k + 1] == "\"")) { put("_H_"); hide("Q"); QT[sp] = A[k + 1]; k = M; continue }
+            put(c); WS = 0; continue
+        }
+        if (t == "S") {
+            if (c == "\047") { if (PS && A[k + 1] == "\047") { put("\006"); k++; continue }; qpop(k); continue }
+            pm(c); continue
+        }
+        if (t == "D") {
+            if (c == "\"") { if (PS && A[k + 1] == "\"") { put("\006"); k++; continue }; qpop(k); continue }
+            if (!PS && c == "\\") { if (k == M) { CONT = 1; break }; if (index("$`\"\\", A[k + 1])) { k++; pm(A[k]) } else put(c); continue }
+            if (PS && c == "`") { if (k < M) { k++; pm(A[k]) }; continue }
+            if (c == "$") { k = dollar(k, 1); continue }
+            if (!PS && c == "`") { put("_S_"); opencmd("B"); continue }
+            pm(c); continue
+        }
+        if (t == "A") {
+            if (c == "\\") { if (k < M) { k++; pm(A[k]) }; continue }
+            if (c == "\047") { qpop(k); continue }
+            pm(c); continue
+        }
+        if (t == "K") { if (c == "#" && A[k + 1] == ">") { k++; sp--; WS = 1 }; continue }
+        if (t == "E") {
+            # PowerShell ${...} is a braced variable name: only an unescaped } ends it (M118 rework 2)
+            if (PS) { if (c == "`") k++; else if (c == "}") { sp--; NO-- }; continue }
+            if (c == "}") { if (PC[sp] > 0) PC[sp]--; else { sp--; NO-- }; continue }
+            if (c == "{") { PC[sp]++; continue }
+            if (c == "\\") { k++; continue }
+            if (c == "\047" && !PS) { qpush("S"); continue }
+            if (c == "\"") { qpush("D"); continue }
+            if (c == "$") { k = dollar(k, 1); continue }
+            if (c == "`" && !PS) { put("_S_"); opencmd("B"); continue }
+            continue
+        }
+        # arithmetic ($[ ], $(( )), (( ))): quotes and backslashes hide their brackets as in ${ } (M118 rework 2)
+        if (t == "R") {
+            if (c == "[") { PC[sp]++; continue }
+            if (c == "]") { if (PC[sp] > 0) PC[sp]--; else { sp--; NO--; WS = 0 }; continue }
+            if (c == "\\") { k++; continue }
+            if (c == "\047") { qpush("S"); continue }
+            if (c == "\"") { qpush("D"); continue }
+            if (c == "$") { k = dollar(k, 1); continue }
+            if (c == "`") { put("_S_"); opencmd("B"); continue }
+            continue
+        }
+        if (t == "M") {
+            if (c == "(") { PC[sp]++; continue }
+            if (c == ")") { if (PC[sp] > 0) PC[sp]--; else { if (A[k + 1] == ")") k++; sp--; NO--; WS = 0 }; continue }
+            if (c == "\\") { k++; continue }
+            if (c == "\047") { qpush("S"); continue }
+            if (c == "\"") { qpush("D"); continue }
+            if (c == "$") { k = dollar(k, 1); continue }
+            if (c == "`") { put("_S_"); opencmd("B"); continue }
+            continue
+        }
+        if (t == "H" || t == "Q") {
+            if (HQ) continue
+            if ((!PS && c == "\\") || (PS && c == "`")) { k++; continue }
+            if (c == "$" && (A[k + 1] == "(" || (!PS && A[k + 1] == "{"))) { k = dollar(k, 1); continue }
+            if (!PS && c == "`") { opencmd("B"); continue }
+            continue
+        }
+    }
+    if (CONT) next
+    t = X[sp]
+    if (t == "T" || t == "C" || t == "B") {
+        if (!PS && !WS) cpend(substr(r, WK, M - WK + 1))
+        flush(); WS = 1; CPN = 1; RT = 0
+        if (NQ) { NH = NQ; for (i = 1; i <= NQ; i++) { AD[i] = HD[i]; AT[i] = HT[i]; AE[i] = HE[i] }; NQ = 0; HI = 1; hide("H") }
+    } else if (t == "S" || t == "D" || t == "A") put("\005")
+}
+END { while (OD > 1) { flush(); OD--; CB = SB[OD]; CL = SL[OD] }; flush() }'
+cr=$(printf '\r')
+# U+2018..U+201E (PowerShell reads these curly quotes as quotes) as one bracket of whole characters: BusyBox ash under
+# UTF-8 does not match a pattern of partial UTF-8 bytes, while a C-locale shell matches the bracket bytewise (a wider gate only).
+uq=$(printf '[\342\200\230\342\200\231\342\200\232\342\200\233\342\200\234\342\200\235\342\200\236]')
+# bag reading (M119 -- rf-158; the spec is the bag-reading paragraph of docs/conventions.md, tide-guard hook section).
+# Runs only when no reading above found a write. It does not count nesting: it reads the command as a row of words and
+# takes a git word followed anywhere by commit / push / tag / stash as a write candidate, and blocks the candidate only
+# when the command holds a construct outside the trusted set (an uncertainty mark). Commands of trusted constructs only
+# keep the verdict above.
+#   words: split at space, tab, CR, LF, VT, FF, ( ) { } ; & | < > and every byte or character outside ASCII. Quote
+#     characters and a $ right before one are dropped without splitting, so are the curly quotes U+2018..U+201E;
+#     backslashes are dropped when words are compared. A command with a CR is read again with every CR dropped.
+#     A command with a backtick is read twice (split at the backtick, and joined across it); a command with a line
+#     continuation is read twice (joined -- a backslash after an even run of backslashes -- and not joined), and any
+#     reading that finds a candidate counts. A word longer than 64 characters is never a write word.
+#   read exceptions: tag as the last word when nothing but blanks (space, tab, CR) stands between it and the end of the
+#     command or one of ; | ) newline or an & not followed by > -- a quote, a curly quote, { } ( < > VT FF, a backtick
+#     (PowerShell escapes the next character with it; only a backtick that is the last character of the command ends it)
+#     or a character outside ASCII there is a tag name the word rule dropped or split (git tag "{}", git tag + Hangul,
+#     1|%{git tag `;}) (M119 rework 2 -- review blocker 1; rework 3 -- review round 2 blocker 2); stash followed by list / show / create; tag followed by a run of - words that
+#     reaches a list option (-l --list -v --verify --contains --no-contains --points-at --merged --no-merged -n -nN)
+#     through options that take no value (-a --annotate -s --sign --no-sign -f --force -i --ignore-case --omit-empty
+#     -e --edit --create-reflog) and --name=value words only (git tag -m -l v1 makes tag v1 with the message -l).
+#     A ; & | ( ) { } backtick or newline between the two words ends the run, and so does a word that a curly quote or a
+#     character outside ASCII touches (inside it, or right before it with nothing between): bash keeps them in the word, so
+#     git tag U+00E9-l HEAD makes the tag U+00E9-l; such a word is no stash subcommand either (M119 rework 2).
+#   clean words: an exception holds only on clean words -- the write word, the stash subcommand and every word of the
+#     tag run. A word is clean when only blanks (and a curly quote or a character outside ASCII right before it) stand
+#     between it and the word before, no quote, backslash or backtick was dropped inside it, and it is made of
+#     - A-Z a-z 0-9 . _ / : = + % ^ only. Otherwise the shell argument there need not be the bag word: a redirect target
+#     (1|%{git stash > list}), a space inside quotes (git tag --message="a -l" v1) (M119 rework 3 -- review round 2
+#     blocker 1).
+#   trusted set: plain words, balanced '...' and "...", backslash escapes other than a line continuation, ; && || | &,
+#     redirections that start after a blank, a digit or an operator, a # comment at the start of a word (after the start,
+#     a blank, a tab, a newline or ; & |), newlines.
+#   uncertainty marks: $( ` ${ $[ $' << <# @' @" , a line continuation, < or > glued to a word, ( or ) outside quotes,
+#     a reserved word standing alone outside quotes (case esac if then else elif fi for while until do done select
+#     function { } coproc time ! [[ ]]), a quote left open at the end of the command, a # glued to what comes before it
+#     (PowerShell opens a comment right after a quote, ] } $x.y, VT, FF or CR), and PowerShell's stop-parsing --%;
+#     any { or } (a PowerShell script block glued to a word: try{git push}), an empty '' or "" (Windows PowerShell 5.1
+#     drops an empty argument to a native program: git '' push) and a " inside '...' (5.1 passes it raw and git's
+#     command line drops it: git 'pu"sh') (M119 rework 2 -- review blocker 2).
+#     a variable or parameter $ followed by an ASCII letter, digit or one of _ @ * # ? ! - (an empty or unset value drops the
+#     argument: git $null push, git $env:X push, git "$x" push in 5.1) (M119 rework 3 -- review round 2 recommendation 3).
+# bag_awk prints W when the bag reading finds a candidate and a mark stands, and nothing otherwise.
+bag_awk='
+BEGIN { for (i = 128; i < 256; i++) HB[sprintf("%c", i)] = 1
+    split("case esac if then else elif fi for while until do done select function { } coproc time ! [[ ]]", RW, " "); for (i in RW) RSV[RW[i]] = 1
+    split("-l --list -v --verify --contains --no-contains --points-at --merged --no-merged", RW, " "); for (i in RW) LO[RW[i]] = 1
+    split("-a --annotate -s --sign --no-sign -f --force -i --ignore-case --omit-empty -e --edit --create-reflog", RW, " "); for (i in RW) TS[RW[i]] = 1
+    GL = "[^ \t\r\013\0140123456789&|<>()][<>]"; Q = "\047"
+    RR = "[ \t\r;&|<>](case|esac|if|then|else|elif|fi|for|while|until|do|done|select|function|[{]|[}]|coproc|time|!|[[][[]|[]][]])[ \t\r;&|<>]"
+    m = split(" \t\r\n\013\014(){};&|<>", RW, ""); for (i = 1; i <= m; i++) SP[RW[i]] = 1
+    for (i in HB) SP[i] = 1
+    m = split(";&|(){}\n\r", RW, ""); for (i = 1; i <= m; i++) BD[RW[i]] = 1
+    SF = "^[-A-Za-z0-9._/:=+%^]+$" }
+{ L[NR] = $0 }
+function mark(    k, m, j, c, r, q, sk, cm, wn, wq, wb, wl) {
+    for (k = 1; k <= NR; k++) {
+        r = L[k]
+        if (index(r, "$(") || index(r, "`") || index(r, "${") || index(r, "$[") || index(r, "$" Q) || index(r, "<<") || index(r, "<#") || index(r, "@" Q) || index(r, "@\"")) return 1
+        if (index(r, "{") || index(r, "}") || index(r, Q Q) || index(r, "\"\"")) return 1
+        if (k < NR && (r ~ /\\$/ || r ~ /\\\r$/)) return 1
+        # a variable or parameter: PowerShell drops $null, an unset $env:X and (5.1) an empty "$x" from the arguments of a
+        # native program, and bash drops an unquoted empty $x (git $null push runs git push) (M119 rework 3 -- review 3)
+        if (match(r, /\$[A-Za-z0-9_@*#?!-]/)) return 1
+        if (match(r, GL)) return 1
+        # PowerShell starts a comment at a # right after any token (a quote, ] } $x.y) and after VT FF CR; --% hands the rest
+        # of the line over verbatim (M119 rework 1 -- review blockers 1 and 2)
+        if (match(r, /[^ \t;&|]#/) || index(r, "--%")) return 1
+    }
+    # fast path: with no quote, backslash or `#` the tracker below has no state, so a paren or a lone
+    # reserved word is all it can find -- one index and one regex scan per line, no per-character loop and no
+    # word array (M119 T05: splitting a 512KB line into words cost BusyBox awk 1.75x the M118 time on tag-list)
+    for (k = 1; k <= NR; k++) if (index(L[k], Q) || index(L[k], "\"") || index(L[k], "\\") || index(L[k], "#")) break
+    if (k > NR) {
+        for (k = 1; k <= NR; k++) {
+            if (index(L[k], "(") || index(L[k], ")")) return 1
+            # one regex scan per line, padded so a word at either end has a separator (no anchors -- BWK awk)
+            if (match(" " L[k] " ", RR)) return 1
+        }
+        return 0
+    }
+    q = ""; sk = 0; cm = 0; wn = 0; wq = 0; wb = ""; wl = 0
+    for (k = 1; k <= NR; k++) {
+        m = split(L[k], C, ""); if (k < NR) C[++m] = "\n"
+        for (j = 1; j <= m; j++) {
+            c = C[j]
+            if (sk) { sk = 0; continue }
+            if (cm) { if (c != "\n") continue; cm = 0 }
+            if (q == Q) { if (c == Q) q = ""; else if (c == "\"") return 1; continue }
+            if (q == "\"") { if (c == "\\") sk = 1; else if (c == "\"") q = ""; continue }
+            if (c == "\\") { wn = 1; wq = 1; sk = 1; continue }
+            if (c == Q || c == "\"") { q = c; wn = 1; wq = 1; continue }
+            if (c == "#" && !wn) { cm = 1; continue }
+            if (c == "(" || c == ")") return 1
+            if (index(" \t\r\n;&|<>", c)) { if (wn && !wq && wl <= 8 && (wb in RSV)) return 1; wn = 0; wq = 0; wb = ""; wl = 0; continue }
+            wn = 1; if (++wl <= 8) wb = wb c
+        }
+    }
+    if (wn && !wq && wl <= 8 && (wb in RSV)) return 1
+    return q != ""
+}
+function emit() { if (tw) { tx = 0; te = 0; n++; TK[n] = (tn <= 64) ? tk : "\001"; TB[n] = bf; TD[n] = td; TG[n] = (tn <= 64 && tolower(tk) ~ /(^|\/)git(\.exe)?$/) || (tn > 64 && tolower(tt) ~ /\/git(\.exe)?$/) || tolower(tr) ~ /\\git(\.exe)?$/; bf = 0 }; tw = 0; td = 0; tn = 0; tk = ""; tt = ""; tr = "" }
+function toks(jn, cj, cd,    k, m, j, c, nb) {
+    n = 0; bf = 0; tw = 0; tn = 0; tk = ""; tt = ""; tr = ""; tx = 0; te = 0; td = 0; pv = 0
+    for (k = 1; k <= NR; k++) {
+        m = split(L[k], C, ""); if (k < NR) C[++m] = "\n"
+        for (j = 1; j <= m; j++) {
+            c = C[j]; nb = (j > 1 && C[j - 1] == "\\") ? nb + 1 : 0
+            # cd drops CR (Git Bash deletes a CR inside a word); curly quotes U+2018..U+201E are dropped without splitting
+            # like ASCII quotes (pwsh joins them inside a word: pu, U+2018 U+2019, sh runs push) (M119 rework 1)
+            if (cd && c == "\r") continue
+            # tx: after the last word, something other than a blank came before the end of the command or one of
+            # ; & | ) < > backtick newline (te) -- tag as the last word is a read only without it (M119 rework 2)
+            # td: a curly quote or a character outside ASCII touched the word (inside it, or right before it: pv) -- bash
+            # keeps them in the word (git tag U+00E9-l HEAD makes a tag), so such a word ends the tag run and is no stash
+            # subcommand (M119 rework 2)
+            # pv says the next word is dirty: 2 after any separator other than a blank or a character outside ASCII since the
+            # last word (a redirection, an operator, VT FF CR) or a dropped quote or backtick before the word (M119 rework 3 --
+            # review blocker 1: git stash > list, git tag > -l v1); 1 right after a character outside ASCII or a curly quote,
+            # which a blank clears (git tag U+00E9 -l lists). The end of the command for tag as the last word is ; | ) newline and an &
+            # that no > follows -- < > &> and a backtick are not (the redirection target or the escaped character comes next)
+            if (c == "\342" && C[j + 1] == "\200" && index("\230\231\232\233\234\235\236", C[j + 2])) { j += 2; if (!tw && !te) tx = 1; if (tw) td = 1; else if (pv < 2) pv = 1; continue }
+            if (c in SP) { emit(); if (c == " " || c == "\t") { if (pv == 1) pv = 0; continue }; if (c in HB) { if (pv < 2) pv = 1 } else pv = 2; if (c in BD) bf = 1; if (!te && c != "\r") { if (index(";|)\n", c) || (c == "&" && C[j + 1] != ">")) te = 1; else tx = 1 }; continue }
+            # cj joins a line continuation: a backslash after an even run of backslashes (not itself escaped)
+            if (cj && c == "\\" && nb % 2 == 0 && C[j + 1] == "\n") { j++; continue }
+            if (cj && c == "\\" && nb % 2 == 0 && C[j + 1] == "\r" && C[j + 2] == "\n") { j += 2; continue }
+            # a quote, a backtick or a $ before a quote is dropped: the word it stands in (or the next word) is dirty -- the
+            # argument the shell passes there is not the bag word (git tag --message="a -l" v1) (M119 rework 3 -- review blocker 1)
+            if (c == Q || c == "\"") { if (!tw && !te) tx = 1; if (tw) td = 1; else pv = 2; continue }
+            # a backtick that is the last character of the command ends it in both shells (bash closes the substitution,
+            # PowerShell has nothing left to escape): x=`git tag` lists (M119 rework 3)
+            if (c == "`" && k == NR && j == m) { emit(); continue }
+            if (c == "`") { if (!jn) emit(); bf = 1; if (!tw && !te) tx = 1; if (tw) td = 1; else pv = 2; continue }
+            if (c == "$" && (C[j + 1] == Q || C[j + 1] == "\"")) { if (!tw && !te) tx = 1; if (tw) td = 1; else pv = 2; continue }
+            # tr and tt keep at least the last 16 characters; they are trimmed every 48 characters, not every character
+            if (pv) { td = 1; pv = 0 }; tw = 1; tr = tr c; if (length(tr) > 64) tr = substr(tr, 49)
+            if (c == "\\") { td = 1; continue }
+            if (++tn <= 64) tk = tk c
+            tt = tt c; if (length(tt) > 64) tt = substr(tt, 49)
+        }
+    }
+    emit()
+}
+function bag1(    i, j, t, rd) {
+    s = 0
+    for (i = 1; i <= n; i++) {
+        if (TG[i]) { s = 1; continue }
+        t = TK[i]
+        if (!s || (t != "commit" && t != "push" && t != "tag" && t != "stash")) continue
+        # a read exception holds only on clean words: the write word and every word it reads are not dirty (TD) and hold
+        # only the characters of SF -- no $ * ? [ ~ , @ that the shell expands or splits (M119 rework 3)
+        if (TD[i]) return 1
+        if (i == n) { if (t == "tag" && !tx) continue; return 1 }
+        if (t == "stash" && !TB[i + 1] && !TD[i + 1] && (TK[i + 1] == "list" || TK[i + 1] == "show" || TK[i + 1] == "create")) continue
+        if (t == "tag") {
+            rd = 0
+            # a list option counts only after options known to take no value (or --name=value): -m -l is the message -l
+            for (j = i + 1; j <= n && !TB[j] && !TD[j] && TK[j] ~ SF && substr(TK[j], 1, 1) == "-"; j++) {
+                if ((TK[j] in LO) || TK[j] ~ /^-n[0-9]*$/) { rd = 1; break }
+                if (!(TK[j] in TS) && TK[j] !~ /^--[^=]+=/) break
+            }
+            if (rd) continue
+        }
+        return 1
+    }
+    return 0
+}
+END {
+    if (!mark()) exit
+    bt = 0; cn = 0; hc = 0
+    for (k = 1; k <= NR; k++) { if (index(L[k], "`")) bt = 1; if (k < NR && L[k] ~ /\\\r?$/) cn = 1; if (index(L[k], "\r")) hc = 1 }
+    # a line continuation is read both ways: bash joins it outside comments, a comment and PowerShell do not
+    # a command with a CR is read again with every CR dropped (Git Bash)
+    for (d = 0; d <= hc; d++) for (c = 0; c <= cn; c++) { toks(0, c, d); if (bag1()) { print "W"; exit }; if (bt) { toks(1, c, d); if (bag1()) { print "W"; exit } } }
 }'
+# scn PS [COMMAND] -- reads COMMAND (or stdin) through scan_awk and judges the pieces with judge_awk (FIN).
+scn() {
+    if [ $# -gt 1 ]; then printf '%s' "$2"; else cat; fi | tr '\r' '\001' | LC_ALL=C awk -v PS="$1" "$scan_awk" |
+        tr '&|;\r\013\014' '\n\n\n\001\002\003' | LC_ALL=C awk -v FIN=1 "$judge_awk"
+}
 
 # 실제 셸 명령을 추출한다(서브커맨드 판정용) — 추출은 **정규화된 `input`** 위에서 한다.
 # 추출 실패 시 보수적으로 기존 부분일치 규칙으로 폴백하며, 그 스캔은 **정규화되지 않은
@@ -292,7 +802,7 @@ if [ -n "$cmd" ]; then
     # 명령을 원래 명령에 더해 읽는다(bash가 주석 밖에서 그렇게 잇는다 · 짝수 개는 이스케이프된 역슬래시다 — M114 리뷰 라운드 4 사소 4). 주석 안 ·
     # PowerShell 명령의 줄 끝 `\`는 줄 잇기가 아니므로 잇지 않은 원래 명령도 늘 읽는다(M114 리뷰 라운드 5 차단 1 — 이은 명령만 읽던 판본은
     # `# note\` 줄바꿈 `git push`를 지나보냈다). PowerShell 도구 명령도 이 훅을 타므로(매처 Bash|PowerShell) PowerShell 낱말 규칙으로 바꾼 명령 —
-    # CR은 줄바꿈, 줄 끝 백틱은 줄 잇기, VT · FF · 유니코드 공백(UTF-8 바이트열)은 공백 — 도 읽는다(리뷰 라운드 5 권장 2).
+    # CR LF와 홀로 선 CR은 줄바꿈 하나(M118 재작업 1), 줄 끝 백틱은 줄 잇기, VT · FF · 유니코드 공백(UTF-8 바이트열)은 공백 — 도 읽는다(리뷰 라운드 5 권장 2).
     # 치환(`$(…)` · `<(…)` · `>(…)` · 백틱 쌍)은 awk가 걷어 낸다(M114 재작업 2): 바깥 명령에서는 치환 구간을 자리표시 `_S_`로 바꾸고,
     # 치환 안의 명령은 따로 한 줄로 낸다. 그래서 바깥 git의 서브커맨드도(`git -C $(pwd) push`), 치환 안의 git도(`x=$(git stash)y`)
     # 각자 자기 세그먼트에서 판정된다(M114 리뷰 라운드 1 차단 1: 치환 머리를 구분자로 쓰던 판본은 바깥 명령을 머리에서 잘랐다).
@@ -313,16 +823,20 @@ if [ -n "$cmd" ]; then
     # 셸 빠른 길(M115): 명령에 위 글자와 역슬래시가 하나도 없으면(`tr -cd`로 센다 — Git Bash의 grep은 CR을 먼저 떼어 쓰지 않는다) awk를 부르지 않고
     # 같은 세 줄을 `printf`와 `tr`로 낸다. 줄이 많은 명령에서 awk가 줄마다 드는 비용(BusyBox awk에서 줄 26만 개에 13초)을 피한다.
     # 역슬래시가 있으면 awk로 간다 — awk의 빠른 길은 마지막이 아닌 줄 끝의 역슬래시만 보므로 그 밖의 역슬래시는 거기서 받는다.
-    special=$(printf '%s' "$cmd" | LC_ALL=C tr -cd '$<>`()\\\r\013\014\302\341\342\343')
+    jdg() {
+    special=$(printf '%s' "$1" | LC_ALL=C tr -cd '$<>`()\\\r\013\014\302\341\342\343')
     if [ -z "$special" ]; then
-    verdict=$( { printf '%s\n%s\n' "$cmd" "$cmd"; printf '%s' "$cmd" | tr '\n' ' '; printf '\n'; } |
-        tr '&|;\r\013\014' '\n\n\n\001\002\003' | LC_ALL=C awk "$judge_awk")
+    verdict=$( { printf '%s\n%s\n' "$1" "$1"; printf '%s' "$1" | tr '\n' ' '; printf '\n'; } |
+        tr '&|;\r\013\014' '\n\n\n\001\002\003' | LC_ALL=C awk -v PM=1 "$judge_awk")
     else
-    verdict=$(printf '%s' "$cmd" | LC_ALL=C awk '
+    verdict=$(printf '%s' "$1" | LC_ALL=C awk '
+        function ue(A, a, j,    n) { n = 0; while (j - 1 - n >= a && (A[j - 1 - n] == "\\" || A[j - 1 - n] == "`")) n++; return n % 2 == 0 }
         function emit(A, a, b, sp,    k, o, ol, c) {
             o = ""; ol = 0
             for (k = a; k <= b; k++) {
                 c = A[k]; if (sp && c == "\n") c = " "
+                if (c == "&" && (((A[k - 1] == ">" || A[k - 1] == "<") && ue(A, a, k - 1)) || (A[k + 1] == ">" && ue(A, a, k)))) continue
+                if (c == "|" && A[k - 1] == ">" && ue(A, a, k - 1)) continue
                 o = o c
                 if (++ol >= 512) { printf "%s", o; o = ""; ol = 0 }
             }
@@ -351,7 +865,7 @@ if [ -n "$cmd" ]; then
         }
         function psform(A, n, B,    k, nq, nb, c, T) {
             nq = 0; QCHG = 0
-            for (k = 1; k <= n; k++) { c = A[k]; if (c == "\r") { c = "\n"; QCHG = 1 }; T[++nq] = c }
+            for (k = 1; k <= n; k++) { c = A[k]; if (c == "\r") { QCHG = 1; if (A[k + 1] == "\n") continue; c = "\n" }; T[++nq] = c }
             T[nq + 1] = ""; nb = 0; k = 1
             while (k <= nq) {
                 if (T[k] == "`" && T[k + 1] == "\n") { QCHG = 1; k += 2; continue }
@@ -419,9 +933,28 @@ if [ -n "$cmd" ]; then
                 nx = 0; for (k = 1; k <= n; k++) if (S[k] != "\r") X[++nx] = S[k]
                 scan(X, nx); ny = prep(X, nx, Y); if (PCHG) scan(Y, ny)
             }
-        }' | tr '&|;\r\013\014' '\n\n\n\001\002\003' | LC_ALL=C awk "$judge_awk")
+        }' | tr '&|;\r\013\014' '\n\n\n\001\002\003' | LC_ALL=C awk -v PM=1 "$judge_awk")
     fi
-    if [ "$verdict" = W ]; then
+    printf '%s' "$verdict"
+    }
+    # 읽기의 합(M118): 원래 읽기(jdg)가 W면 막는다. 아니면 명령에 따옴표(PowerShell의 둥근 따옴표 포함) · 역슬래시 · `$` · 백틱 · `#` · `<`가 있을 때만 낱말 스캐너가 판단한다 —
+    # bash 규칙(CR이 있으면 CR을 지운 명령도) · PowerShell 규칙 가운데 하나라도 W면 막고, 아니면 원래 읽기의 P(tag 위치 인자로만 선 쓰기)는 거둔다
+    # (따옴표 안 낱말이 위치 인자로 보인 것이다). 특수 글자가 없으면 P도 막는다.
+    verdict=$(jdg "$cmd")
+    if [ "$verdict" != W ]; then
+        case $cmd in
+            *[\'\"\\\$\`\#\<]*|*$uq*)
+                verdict=$(scn 0 "$cmd")
+                case $cmd in *"$cr"*) [ "$verdict" = W ] || verdict=$(printf '%s' "$cmd" | tr -d '\r' | scn 0) ;; esac
+                [ "$verdict" = W ] || verdict=$(printf '%s' "$cmd" | sed "s/$cr\$//" | tr '\r\013\014' '\n  ' | scn 1) ;;
+        esac
+    fi
+    # bag reading (M119): when no reading above found a write, a git write word anywhere after a git word blocks the command
+    # if the command holds any construct outside the trusted set (bag_awk). Commands of trusted constructs only keep the verdict above.
+    if [ "$verdict" != W ] && [ "$verdict" != P ]; then
+        verdict=$(printf '%s' "$cmd" | LC_ALL=C awk "$bag_awk")
+    fi
+    if [ "$verdict" = W ] || [ "$verdict" = P ]; then
         echo "$block_msg" >&2
         exit 2
     fi

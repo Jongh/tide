@@ -4,7 +4,7 @@
 #
 # usage: sh measure.sh GUARD [FORMS] [SIZES]
 #   GUARD  path to a tide-guard.sh copy (the working-tree one, or `git show v2.76.0:hooks/tide-guard.sh`)
-#   FORMS  space-separated form names (default: all six, see below)
+#   FORMS  space-separated form names (default: all fourteen, see below)
 #   SIZES  space-separated command sizes in bytes (default: 64KB 128KB 256KB 512KB 1MB)
 # env:
 #   GUARD_LATENCY_AWK      label for the {awk} column (default: detected from `awk`)
@@ -20,12 +20,23 @@
 # The first four forms carry no character the split stage treats specially, so they take the guard's
 # shell fast path (printf + tr, no split awk). subst-tail (`$(`) and cont-crlf (backslash, CR) take the
 # split awk's character path -- the slowest path on BusyBox awk (M115 review).
+# redir-head (`git ` + `>x `*N + `push`) and quoted-git (`echo ` + `"git" `*N + `push`) are the forms the M117
+# rules touch: the first takes the split awk's character path and the judge's redirect pass, the second unwraps
+# every quoted word (M117 T05).
+# quote-sep, cmt-lines, hd-body and scan-tail are the forms the word scanner reads to the end (M118): the first
+# reading finds no write, and the command holds a quote, `#` or `<`, so the scanner runs over every character.
+# The first three have no write (want 0); scan-tail ends in a write only the scanner sees (want 2).
+# bag-tail and bag-four are the forms the bag reading (M119) reads to the end: the bag splits every word of bag-tail
+# up to the `(push)` at the end, and the write word after the git word blocks it (want 2 -- no other reading sees
+# that write; with no quote, backslash or `#` the mark tracker takes its fast path); bag-four holds a backtick
+# and a line continuation, so the bag reads its words four times (split and joined at backticks, each with and
+# without the continuation joined) and finds no write (want 0).
 # Input JSON is written with printf and an awk BEGIN loop whose units are literals in the program
 # text -- never through `awk -v`, which would undo the JSON escapes (M114 trap).
 
 guard=$1
 [ -n "$guard" ] && [ -f "$guard" ] || { echo "usage: sh measure.sh GUARD [FORMS] [SIZES]" >&2; exit 64; }
-forms=${2:-"push-tail git-run x-lines tag-list subst-tail cont-crlf"}
+forms=${2:-"push-tail git-run x-lines tag-list subst-tail cont-crlf redir-head quoted-git quote-sep cmt-lines hd-body scan-tail bag-tail bag-four"}
 sizes=${3:-"65536 131072 262144 524288 1048576"}
 gsh=${GUARD_LATENCY_SH:-sh}
 
@@ -75,8 +86,8 @@ printf 'impl\n' > "$work/.tide/phase"
 
 for form in $forms; do
     case $form in
-        push-tail|git-run|x-lines|subst-tail|cont-crlf) want=2 ;;
-        tag-list) want=0 ;;
+        push-tail|git-run|x-lines|subst-tail|cont-crlf|redir-head|quoted-git|scan-tail|bag-tail) want=2 ;;
+        tag-list|quote-sep|cmt-lines|hd-body|bag-four) want=0 ;;
         *) echo "measure.sh: unknown form '$form'" >&2; exit 64 ;;
     esac
     for size in $sizes; do
@@ -89,12 +100,22 @@ for form in $forms; do
                 else if (f == "x-lines") { p = ""; u = "x\\n"; ud = 2; s = "git push" }
                 else if (f == "subst-tail") { p = "git push "; u = "$(x) "; ud = 5; s = "" }
                 else if (f == "cont-crlf") { p = ""; u = "x \\\\\\r\\n"; ud = 4; s = "git push" }
+                else if (f == "redir-head") { p = "git "; u = ">x "; ud = 3; s = "push" }
+                else if (f == "quoted-git") { p = "echo "; u = "\\\"git\\\" "; ud = 6; s = "push" }
+                else if (f == "quote-sep") { p = "git log -1 "; u = "\\\"a;b\\\" "; ud = 6; s = "" }
+                else if (f == "cmt-lines") { p = "git status\\n"; u = "x # don\047t\\n"; ud = 10; s = "" }
+                else if (f == "hd-body") { p = "cat <<E\\n"; u = "x \\\"$(y)\\\" it\047s\\n"; ud = 14; s = "E\\ngit status" }
+                else if (f == "scan-tail") { p = "true "; u = "\\\"a;b\\\" "; ud = 6; s = "; git -C \\\"a b\\\" push" }
+                else if (f == "bag-tail") { p = "git log "; u = "x "; ud = 2; s = "(push)" }
+                else if (f == "bag-four") { p = "git log "; u = "x "; ud = 2; s = "`y` \\\\\\nz" }
                 else { p = "git tag -l "; u = "x "; ud = 2; s = "" }
-                n = int((size - length(p) - length(s)) / ud); if (n < 0) n = 0
+                lp = p; gsub(/\\./, "x", lp); lp = length(lp)   # decoded length: each JSON escape is one character
+                ls = s; gsub(/\\./, "x", ls); ls = length(ls)
+                n = int((size - lp - ls) / ud); if (n < 0) n = 0
                 printf "%s", p > "/dev/stderr"
                 for (i = 0; i < n; i++) printf "%s", u > "/dev/stderr"
                 printf "%s", s > "/dev/stderr"
-                print length(p) + n * ud + length(s)
+                print lp + n * ud + ls
             }' 2>>"$work/in.json")
         printf '"}}' >> "$work/in.json"
         t0=$(now)
