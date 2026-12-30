@@ -836,6 +836,152 @@ chk2 "A(impl) M119 rw3 variable without write word allowed (negative control)" "
 chk2 "A(impl) M119 rw3 ps escaped push joined reading only blocked" "$SBX" "$A" '1|%{git pu`sh}' 2
 chk2 "A(impl) M119 rw3 ps escaped tag joined reading only blocked" "$SBX" "$A" '1|%{git ta`g v1}' 2
 chk2 "A(impl) M119 rw3 ps escaped status joined reading allowed (negative control)" "$SBX" "$A" '1|%{git sta`tus}' 0
+# M120 marks and deletion readings: the five review forms, a block/allow pair per new mark, the deletion readings
+# (bash and PowerShell rules), the read exceptions they keep, and daily reads the new marks touch.
+chk2 "A(impl) M120 mark-dollar-dollar push blocked (review form 1)" "$SBX" "$A" 'git $$ push' 2
+chk2 "A(impl) M120 mark-dollar-dollar allowed (negative control)" "$SBX" "$A" 'echo $$; git status' 0
+chk2 "A(impl) M120 mark-dollar-caret push blocked (review form 2)" "$SBX" "$A" 'git $^ push' 2
+chk2 "A(impl) M120 mark-dollar-caret allowed (negative control)" "$SBX" "$A" 'echo $^; git status' 0
+chk2 "A(impl) M120 mark-splat push blocked (review form 3)" "$SBX" "$A" 'git @x push' 2
+chk2 "A(impl) M120 mark-splat allowed (negative control)" "$SBX" "$A" 'git log @x' 0
+chk2 "A(impl) M120 mark-dollar-nonascii push blocked (review form 4)" "$SBX" "$A" 'git $\u00e9 push' 2
+chk2 "A(impl) M120 mark-dollar-nonascii allowed (negative control)" "$SBX" "$A" 'echo $\u00e9; git status' 0
+chk2 "A(impl) M120 mark-comma ps51 array push blocked (review form 5)" "$SBX" "$A" 'git -C . ,push' 2
+chk2 "A(impl) M120 mark-comma value before push blocked" "$SBX" "$A" 'git -C ., push' 2
+chk2 "A(impl) M120 mark-comma allowed (negative control)" "$SBX" "$A" 'echo a, b; git status' 0
+chk2 "A(impl) M120 mark-comma write word in a string over blocked" "$SBX" "$A" 'git log --grep \"a, push\"' 2
+chk2 "A(impl) M120 del bash variable after push blocked" "$SBX" "$A" 'git push$x' 2
+chk2 "A(impl) M120 del bash command substitution inside push blocked" "$SBX" "$A" 'git pu$(x)sh' 2
+chk2 "A(impl) M120 del bash backtick substitution inside push blocked" "$SBX" "$A" 'git pu`x`sh' 2
+chk2 "A(impl) M120 del quoted variable inside push blocked" "$SBX" "$A" 'git pu\"$x\"sh' 2
+chk2 "A(impl) M120 del braced variable inside commit blocked" "$SBX" "$A" 'git com${x}mit -m a' 2
+chk2 "A(impl) M120 del bash positional before push blocked" "$SBX" "$A" 'git $1push' 2
+chk2 "A(impl) M120 del bash variable after git word blocked" "$SBX" "$A" 'git$x push' 2
+chk2 "A(impl) M120 del bash variable inside quoted git word blocked" "$SBX" "$A" 'g$x\"it\" push' 2
+chk2 "A(impl) M120 del ps scoped variable after push blocked" "$SBX" "$A" 'git push$env:TIDE_NOPE' 2
+chk2 "A(impl) M120 del ps subexpression inside push blocked" "$SBX" "$A" 'git pu$($x)sh' 2
+chk2 "A(impl) M120 del ps caret variable after push blocked" "$SBX" "$A" 'git push$^' 2
+chk2 "A(impl) M120 del bash variable beside backtick blocked" "$SBX" "$A" 'git pu$x`y`sh' 2
+chk2 "A(impl) M120 mark-pshs-sq glued head over blocked" "$SBX" "$A" 'echo x@'\''a'\''; echo '\''git push'\''' 2
+chk2 "A(impl) M120 mark-pshs-dq glued head over blocked" "$SBX" "$A" 'echo x@\"a\"; echo '\''git push'\''' 2
+chk2 "A(impl) M120 del stash list keeps its read exception allowed (negative control)" "$SBX" "$A" 'git stash$x list' 0
+chk2 "A(impl) M120 del tag list keeps its read exception allowed (negative control)" "$SBX" "$A" 'git tag$x -l' 0
+chk2 "A(impl) M120 del variable after a read word allowed (negative control)" "$SBX" "$A" 'git log --format=%H$x' 0
+chk2 "A(impl) M120 del arithmetic inside push span over blocked" "$SBX" "$A" 'git pu$((0))sh' 2
+chk2 "A(impl) M120 del mark keeps a dollar before a backtick pair allowed (negative control)" "$SBX" "$A" 'git push$`x`x' 0
+chk2 "A(impl) M120 daily comma format allowed (negative control)" "$SBX" "$A" 'git log --format=%an,%ae' 0
+chk2 "A(impl) M120 daily reflog brace allowed (negative control)" "$SBX" "$A" 'git rev-parse HEAD@{1}' 0
+chk2 "A(impl) M120 daily email value allowed (negative control)" "$SBX" "$A" 'git -c user.email=a@b.c log' 0
+# M120 rework 1: the prefilter drops $ (review round 0 blocker 1) and the span reading of an unresolved or early-closed
+# substitution (blocker 2), with negative controls for reads the span keeps.
+chk2 "A(impl) M120 rw1 prefilter dollar before empty ansi quote blocked" "$SBX" "$A" 'git pu$x$'\'''\''sh' 2
+chk2 "A(impl) M120 rw1 prefilter dollar before empty locale quote blocked" "$SBX" "$A" 'git pu$x$\"\"sh' 2
+chk2 "A(impl) M120 rw1 prefilter dollar before quoted git word blocked" "$SBX" "$A" 'g$x$'\''it'\'' push' 2
+chk2 "A(impl) M120 rw1 span inner parentheses blocked" "$SBX" "$A" 'git pu$( (true) )sh' 2
+chk2 "A(impl) M120 rw1 span ps empty array subexpression blocked" "$SBX" "$A" 'git pu$(@())sh' 2
+chk2 "A(impl) M120 rw1 span ps script block subexpression blocked" "$SBX" "$A" 'git pu$(if(0){})sh' 2
+chk2 "A(impl) M120 rw1 span newline inside subexpression blocked" "$SBX" "$A" 'git pu$(\ntrue\n)sh' 2
+chk2 "A(impl) M120 rw1 span newline inside backticks blocked" "$SBX" "$A" 'git pu`\ntrue\n`sh' 2
+chk2 "A(impl) M120 rw1 span nine nested substitutions blocked" "$SBX" "$A" 'git pu$($($($($($($($($(true)))))))))sh' 2
+chk2 "A(impl) M120 rw1 span case pattern closes substitution blocked" "$SBX" "$A" 'git pu$(case x in x) esac)sh' 2
+chk2 "A(impl) M120 rw1 del escaped backticks nested blocked" "$SBX" "$A" 'git pu`echo \\`x\\``sh' 2
+chk2 "A(impl) M120 rw1 span keeps stash list read allowed (negative control)" "$SBX" "$A" 'echo $((1+2)); git stash list' 0
+chk2 "A(impl) M120 rw1 span keeps tag last read allowed (negative control)" "$SBX" "$A" 'echo '\''$( (a) )'\''; git tag' 0
+chk2 "A(impl) M120 rw1 span read without write word allowed (negative control)" "$SBX" "$A" 'git log $( (cd a; git rev-parse HEAD) )' 0
+chk2 "A(impl) M120 rw1 del command substitution before a later one blocked" "$SBX" "$A" 'git pu$(x)sh $(y)' 2
+chk2 "A(impl) M120 rw1 del braced variable before a later one blocked" "$SBX" "$A" 'git pu${x}sh ${y}' 2
+chk2 "A(impl) M120 rw1 del backtick pair before a later one blocked" "$SBX" "$A" 'git pu`x`sh `y`' 2
+# M120 rework 2: the span reading follows quotes, comments and nesting (review round 1 blocker 1), a deletion that
+# leaves a line continuation (recommended 2) and a literal subst mark (minor 3).
+chk2 "A(impl) M120 rw2 span later quoted closer blocked" "$SBX" "$A" 'git pu$( (true) )sh \"a)\"' 2
+chk2 "A(impl) M120 rw2 span later brace blocked" "$SBX" "$A" 'git pu$( (true) )sh {a}' 2
+chk2 "A(impl) M120 rw2 span earlier substitution blocked" "$SBX" "$A" 'echo $( (true) ) && git pu$( (true) )sh' 2
+chk2 "A(impl) M120 rw2 span later substitution blocked" "$SBX" "$A" 'git pu$( (true) )sh && echo $( (true) )' 2
+chk2 "A(impl) M120 rw2 span ps later quoted closer blocked" "$SBX" "$A" 'git pu$(@())sh \"x)\"' 2
+chk2 "A(impl) M120 rw2 span case pattern before a later closer blocked" "$SBX" "$A" 'git pu$(case x in x) esac)sh \"a)\"' 2
+chk2 "A(impl) M120 rw2 span inside a subshell blocked" "$SBX" "$A" '(git pu$( (true) )sh)' 2
+chk2 "A(impl) M120 rw2 span case pattern inside unresolved substitution blocked" "$SBX" "$A" 'git pu$( (case x in x) esac) )sh' 2
+chk2 "A(impl) M120 rw2 span two inner groups blocked" "$SBX" "$A" 'git pu$( (true); (true) )sh' 2
+chk2 "A(impl) M120 rw2 span quoted paren inside blocked" "$SBX" "$A" 'git pu$( (echo \"(\" >/dev/null) )sh' 2
+chk2 "A(impl) M120 rw2 span single quoted opener before blocked" "$SBX" "$A" 'echo '\''$( ('\'' && git pu$( (true) )sh' 2
+chk2 "A(impl) M120 rw2 span opener in a comment blocked" "$SBX" "$A" 'echo a # $( (\ngit pu$( (true) )sh' 2
+chk2 "A(impl) M120 rw2 span escaped paren inside blocked" "$SBX" "$A" 'git pu$( (echo \\( >/dev/null) )sh' 2
+chk2 "A(impl) M120 rw2 del leaves a line continuation over blocked" "$SBX" "$A" 'git pu\\$x\nsh' 2
+chk2 "A(impl) M120 rw2 del strips a literal subst mark over blocked" "$SBX" "$A" 'git pu\u0002sh $x' 2
+chk2 "A(impl) M120 rw2 span stash list right before a substitution over blocked (M121)" "$SBX" "$A" 'git stash$( (true) ) list \"a)\"' 2
+chk2 "A(impl) M120 rw2 span tag list right before a substitution over blocked (M121)" "$SBX" "$A" 'git tag$( (true) ) -l \"a)\"' 2
+# M120 rework 3: the deletion patterns take a quoted string whole (review round 2 blocker 1) and the span reading
+# opens a comment where each shell does (blocker 2)
+chk2 "A(impl) M120 rw3 del quoted closer inside subexpression blocked" "$SBX" "$A" 'git pu$(: '\'')'\'' )sh' 2
+chk2 "A(impl) M120 rw3 del quoted closer then a quoted word blocked" "$SBX" "$A" 'git pu$(: '\'')'\'' )sh \"x\"' 2
+chk2 "A(impl) M120 rw3 span quoted closer beside an inner group blocked" "$SBX" "$A" 'git pu$(: '\'')'\''; (true) )sh' 2
+chk2 "A(impl) M120 rw3 del quoted double quote and closer blocked" "$SBX" "$A" 'git pu$(: '\''\")'\'' )sh' 2
+chk2 "A(impl) M120 rw3 del quoted brace inside braced variable blocked" "$SBX" "$A" 'git pu${x#'\''}'\''}sh' 2
+chk2 "A(impl) M120 rw3 del double quoted brace inside braced variable blocked" "$SBX" "$A" 'git pu${x%\"}\"}sh' 2
+chk2 "A(impl) M120 rw3 span escaped brace inside braced variable blocked" "$SBX" "$A" 'git pu${x#\\}}sh' 2
+chk2 "A(impl) M120 rw3 del quoted closer in a braced variable in a subexpression blocked" "$SBX" "$A" 'git pu$(: ${x#'\'')'\''} )sh' 2
+chk2 "A(impl) M120 rw3 span comment after a subshell blocked" "$SBX" "$A" '(true)#'\''\ngit pu$( (true) )sh' 2
+chk2 "A(impl) M120 rw3 span ps comment after a quote blocked" "$SBX" "$A" 'echo '\''a'\''#'\''\ngit pu$( (true) )sh' 2
+chk2 "A(impl) M120 rw3 span ps comment after a double quote blocked" "$SBX" "$A" 'echo \"a\"#'\''\ngit pu$( (true) )sh' 2
+chk2 "A(impl) M120 rw3 span ps comment after an array blocked" "$SBX" "$A" 'echo @(1)#'\''\ngit pu$( (true) )sh' 2
+chk2 "A(impl) M120 rw3 span ps comment after a member blocked" "$SBX" "$A" 'echo $x.Length#'\''\ngit pu$( (true) )sh' 2
+chk2 "A(impl) M120 rw3 span ps comment after an index blocked" "$SBX" "$A" 'echo $x[0]#'\''\ngit pu$( (true) )sh' 2
+chk2 "A(impl) M120 rw3 del stash list right before a substitution over blocked (M121)" "$SBX" "$A" 'git stash$(: '\'')'\'' ) list' 2
+chk2 "A(impl) M120 rw3 del tag list right before a substitution over blocked (M121)" "$SBX" "$A" 'git tag$(: '\'')'\'' ) -l' 2
+chk2 "A(impl) M120 rw3 span ps escaped quote before a hash over blocked (M121)" "$SBX" "$A" 'echo a`'\''#'\''\ngit pu$( (true) )sh' 2
+# M121: the piece reading (a write word or git cut by substitutions, without following quotes, comments or nesting) --
+# the review round 3 forms, the kinds of opener and closer, the characters M120 left out, its over blocks and reads it keeps.
+chk2 "A(impl) M121 piece ps comment after an operator blocked" "$SBX" "$A" '$a =#'\''\ngit pu$( (true) )sh' 2
+chk2 "A(impl) M121 piece ps comment after an assigned member blocked" "$SBX" "$A" '$a=$b.c#'\''\ngit pu$( (true) )sh' 2
+chk2 "A(impl) M121 piece ps comment after a stream merge blocked" "$SBX" "$A" 'echo a 2>&1#'\''\ngit pu$( (true) )sh' 2
+chk2 "A(impl) M121 piece ps comment after an array member blocked" "$SBX" "$A" 'echo 1,$x.Length#'\''\ngit pu$( (true) )sh' 2
+chk2 "A(impl) M121 piece ps comment after a static member blocked" "$SBX" "$A" 'echo $x::y#'\''\ngit pu$( (true) )sh' 2
+chk2 "A(impl) M121 piece ps comment after a question mark name blocked" "$SBX" "$A" 'echo $x?.y#'\''\ngit pu$( (true) )sh' 2
+chk2 "A(impl) M121 piece ps escaped brace then text in a braced variable blocked" "$SBX" "$A" 'git pu${x`}y}sh' 2
+chk2 "A(impl) M121 piece ps escaped brace at the end of a braced variable blocked" "$SBX" "$A" 'git pu${x`}}sh' 2
+chk2 "A(impl) M121 piece whole word before an escaped brace blocked" "$SBX" "$A" 'git push${x`}y}' 2
+chk2 "A(impl) M121 piece word cut twice blocked" "$SBX" "$A" 'git pu$( (true) )s$( (true) )h' 2
+chk2 "A(impl) M121 piece git word cut blocked" "$SBX" "$A" 'g$( (true) )it push' 2
+chk2 "A(impl) M121 piece git path cut blocked" "$SBX" "$A" '/usr/bin/gi$( (true) )t push' 2
+chk2 "A(impl) M121 piece both words cut blocked" "$SBX" "$A" 'g$( (true) )it pu$( (true) )sh' 2
+chk2 "A(impl) M121 piece ansi quote inside blocked" "$SBX" "$A" 'git pu$(: $'\''\\'\'''\'')sh' 2
+chk2 "A(impl) M121 piece ps block comment inside blocked" "$SBX" "$A" 'git pu$(<# '\'' #>)sh' 2
+chk2 "A(impl) M121 piece heredoc inside blocked" "$SBX" "$A" 'git pu$(cat <<'\''E'\'' >/dev/null\n'\''\nE\n)sh' 2
+chk2 "A(impl) M121 piece case pattern with a paren inside blocked" "$SBX" "$A" 'git pu$(case x in (x) : '\'')'\'';; esac)sh' 2
+chk2 "A(impl) M121 piece backticks across lines after a quote blocked" "$SBX" "$A" '(true)#'\''\ngit pu`\ntrue\n`sh' 2
+chk2 "A(impl) M121 piece opener across a line continuation blocked" "$SBX" "$A" 'git pu$\\\n( (true) )sh' 2
+chk2 "A(impl) M121 piece quoted opener swallows a marked word blocked" "$SBX" "$A" 'git -c a.b='\''$('\'' push$x -c a.b='\'')'\''' 2
+chk2 "A(impl) M121 piece ps scoped name in a cut word blocked" "$SBX" "$A" 'git pu$( (true) )s$x:y'\'''\''h' 2
+chk2 "A(impl) M121 piece braced quote in a double quoted word blocked" "$SBX" "$A" 'git push\"${x-'\''}\" a'\''}b'\''' 2
+chk2 "A(impl) M121 piece ps name with a question mark blocked" "$SBX" "$A" 'git push$x?' 2
+chk2 "A(impl) M121 piece quoted closer over blocked" "$SBX" "$A" 'git log --grep '\''pu$( x'\'' '\'')sh'\''' 2
+chk2 "A(impl) M121 piece marked list word inside a substitution over blocked" "$SBX" "$A" 'x=$(git tag$x -l)' 2
+chk2 "A(impl) M121 piece words apart from the substitution allowed (negative control)" "$SBX" "$A" 'git log pu $( (true) ) sh' 0
+chk2 "A(impl) M121 piece closer before the opener allowed (negative control)" "$SBX" "$A" 'git log $( (true) )sh pu$x' 0
+chk2 "A(impl) M121 piece closer of another kind allowed (negative control)" "$SBX" "$A" 'git log \"pu\\${x\" \"a)sh\"' 0
+chk2 "A(impl) M121 piece cut word before git allowed (negative control)" "$SBX" "$A" 'echo pu$( (true) )sh; git status' 0
+chk2 "A(impl) M121 piece longer word allowed (negative control)" "$SBX" "$A" 'git log xpu$( (true) )shed' 0
+chk2 "A(impl) M121 piece daily read with substitutions allowed (negative control)" "$SBX" "$A" 'git log --format=%H $(git rev-parse HEAD)..${b} -- \"$(pwd)/push.txt\"' 0
+chk2 "A(impl) M121 del bash name before a positional glued to git blocked" "$SBX" "$A" '$x$1git push' 2
+chk2 "A(impl) M121 piece text apart from the closer allowed (negative control)" "$SBX" "$A" 'git log pu$( (true) ) sh' 0
+chk2 "A(impl) M121 joined backtick reading of a list pattern over blocked" "$SBX" "$A" '1|%{git tag -l`;}' 2
+chk2 "A(impl) M121 piece rw1 backslash in git before a cut word blocked" "$SBX" "$A" 'g\\it pu$( (true) )sh' 2
+chk2 "A(impl) M121 piece rw1 backslash in git before a word at an opener blocked" "$SBX" "$A" 'g\\it push$( (true) )' 2
+chk2 "A(impl) M121 piece rw1 git cut before a backslash blocked" "$SBX" "$A" 'g$( (true) )\\it push' 2
+chk2 "A(impl) M121 piece rw1 git cut after a backslash blocked" "$SBX" "$A" 'g\\i$( (true) )t push' 2
+chk2 "A(impl) M121 piece rw1 backslash in git at an opener blocked" "$SBX" "$A" 'g\\it$( (true) ) push' 2
+chk2 "A(impl) M121 piece rw1 backslash in git after a path blocked" "$SBX" "$A" '/mingw64/bin/gi\\t pu$( (true) )sh' 2
+chk2 "A(impl) M121 piece rw1 backslash in git after command blocked" "$SBX" "$A" 'command g\\it pu$( (true) )sh' 2
+chk2 "A(impl) M121 piece rw1 backslash in a longer word allowed (negative control)" "$SBX" "$A" 'xg\\it pu$( (true) )sh' 0
+chk2 "A(impl) M121 piece rw1 backslash in git before a read allowed (negative control)" "$SBX" "$A" 'g\\it log pu $( (true) ) sh' 0
+# M121 rework 3: the ${ } of the PowerShell deletion rule (review round 2 recommendation 4), the comma of a joined line (minor 5),
+# the curly quotes that the scanner now replaces by split on a long line.
+chk2 "A(impl) M121 rw3 del ps51 comma before a braced variable blocked" "$SBX" "$A" 'git push,${x}' 2
+chk2 "A(impl) M121 rw3 del ps51 comma before a braced variable holding a dollar blocked" "$SBX" "$A" 'git push,${a$b}' 2
+chk2 "A(impl) M121 rw3 del ps51 comma before a braced variable after an open brace blocked" "$SBX" "$A" 'echo '\''${'\''; git push,${x}' 2
+chk2 "A(impl) M121 rw3 piece comma before a joined line that starts with a blank over blocked" "$SBX" "$A" 'git $(x) push,\\\n origin' 2
+chk2 "A(impl) M121 rw3 scan ps curly quotes around a separator blocked" "$SBX" "$A" 'echo \u2018a;b\u2019; git -C \u2018a b\u2019 push' 2
+chk2 "A(impl) M121 rw3 del read with an escaped backtick left open allowed (negative control)" "$SBX" "$A" 'git log # `\\`\\`' 0
 # 시나리오 11: phase=debug 가드 회귀 (M29 결정 2) — debug는 phase≠release이므로 가드 코드를
 # 수정하지 않아도 기존 규칙이 그대로 적용된다: 쓰기는 차단, 읽기는 통과.
 # 시나리오 10과 동일 취지로 읽기 통과 + 쓰기 차단을 같은 phase에서 함께 단언한다(음성 통제 —

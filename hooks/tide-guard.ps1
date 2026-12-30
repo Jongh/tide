@@ -530,6 +530,21 @@ function Get-Scan([string]$cmd, [bool]$ps) {
 #     command line drops it: git 'pu"sh') (M119 rework 2 -- review blocker 2).
 #     a variable or parameter $ followed by an ASCII letter, digit or one of _ @ * # ? ! - (an empty or unset value drops the
 #     argument: git $null push, git $env:X push, git "$x" push in 5.1) (M119 rework 3 -- review round 2 recommendation 3).
+#     $ followed by $ ^ or a character outside ASCII (PowerShell variables: git $$ push runs git push), an @ that starts a
+#     word and is followed by a word character (a PowerShell splat drops the argument: git @x push), and a comma next to a
+#     blank, an operator or the start or end of a line (Windows PowerShell 5.1 reads it as the array operator: git -C . ,push
+#     runs git -C . push) (M120).
+#   deletion readings (sh copy: dl and dlall): a command with a mark is also read with every construct deleted that a shell
+#     can turn into nothing inside a word, once by the bash rule and once by the PowerShell rule (Get-BagDel): git push$x,
+#     git pu$(x)sh, git pu"$x"sh, git$x push (bash) and git -C . ,push (5.1) run the write (M120). A deletion reading is read
+#     only if it differs from the command; Test-BagRead's prefilter then asks for a git word and a write word.
+#   piece reading (sh copy: pcs; here Test-BagPiece): a command with a $( ${ or backtick is also read for a write word or
+#     git cut by substitutions, without following quotes, comments or nesting: a piece of the word stands right before an
+#     opener, and the rest of it right after a closer that may match (any later ) for $( , any later } for ${ , any later
+#     backtick for a backtick), through any number of openers and closers. The write word must come after a git word (whole
+#     or cut). A write word right before a $( or ${ counts too, and in such a command so does one with a $ name in or beside
+#     it. The read exceptions do not hold for such a word: git tag$(x) -l is blocked (M121 -- it replaces the span reading
+#     of M120, which followed the quotes, comments and nesting of each shell).
 # Same rules as the sh copy's bag_awk: Get-BagToks lists the words, Test-Bag1 finds a candidate, Test-Bag reads both ways,
 # Test-BagMark finds a mark.
 $script:bagRsv = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
@@ -574,9 +589,135 @@ function Get-BagToks([string]$s, [bool]$join) {
     $script:bagTx = -not $script:bagTailRe.Match($p, $le).Success
     return ,$out
 }
+# Get-BagDel -- the command with every construct deleted that the shell ($ps false: bash, true: PowerShell) can turn into
+# nothing inside a word (sh copy: dl, one line at a time -- no class here crosses a line) (M120). A construct becomes a
+# [char]1 mark first and the marks go at the end, so each construct is found where it stands (deleting one outright would
+# glue the text after it onto a name before it); a $( ) becomes [char]2 (bagDelSub), every other construct [char]1. A pass marks the innermost substitutions; nested ones go from the inside
+# out, eight passes at most, as in the sh copy. The alternatives start with different characters after the $, so the
+# first that matches is the only one. The patterns are the sh copy's, which keeps them free of a top-level alternation
+# (mawk runs such a gsub in time quadratic in the line -- M120 T06).
+# bagDelSub and the ${ } of bagDelBash take a quoted string whole and stop at a backslash, a backtick, a # (bagDelSub only)
+# or (inside a double-quoted string) a $, and the ${ } of bagDelPs stops at a backtick (PowerShell escapes the } with it):
+# such a substitution is left to the piece reading (M120 rework 3, M121). Every pattern stops at the next opener of its
+# own kind (bagDelTick at an escaped backtick, bagDelPs at a {, which PowerShell rejects in the name of a ${ }), so a line
+# of openers that nothing closes is read once, not once from each (M121 rework 3 -- review round 2 blocker 1).
+$script:bagDelSub = [regex]'\$\((?:[^()''"\\#`\n]|''[^''\n]*''|"[^"\\$`\n]*")*\)'
+$script:bagDelBash = [regex]'\$(?:\{(?:[^}''"\\`$\n]|''[^''\n]*''|"[^"\\$`\n]*")*\}|[0-9@*#?$!-]|[A-Za-z_][A-Za-z0-9_]*)'
+$script:bagDelTick = [regex]'`(?:[^`\\\n]|\\[^`\n])*`'
+$script:bagDelPs = [regex]'\$(?:\{[^{}`\n]*\}|[$^?]|(?:[A-Za-z0-9_:]|[^ -~\t\r\n])(?:[A-Za-z0-9_:?]|[^ -~\t\r\n])*)'
+$script:bagDelMark = [string][char]1
+$script:bagDelSubMark = [string][char]2
+function Get-BagDel([string]$s, [bool]$ps) {
+    $re = $(if ($ps) { $script:bagDelPs } else { $script:bagDelBash })
+    for ($i = 0; $i -lt 8; $i++) {
+        $n = $re.Replace($script:bagDelSub.Replace($s, $script:bagDelSubMark), $script:bagDelMark)
+        if (-not $ps) { $n = $script:bagDelTick.Replace($n, $script:bagDelMark) }
+        if ([string]::Equals($n, $s, [StringComparison]::Ordinal)) { break }
+        $s = $n
+    }
+    return $s
+}
+# Get-BagDelFin -- the marks of Get-BagDel ([char]1 and [char]2) go, and by the PowerShell rule a comma next to a blank or the start or end of a line
+# too (sh copy: dlfn)
+function Get-BagDelFin([string]$s, [bool]$ps) {
+    $s = $s.Replace($script:bagDelMark, '').Replace($script:bagDelSubMark, '')
+    if (-not $ps) { return $s }
+    return ($s -creplace '(?m)(?<=^|[ \t]),|,(?=[ \t]|$)', '')
+}
+# Test-BagPiece S PS -- the piece reading of S by the bash rule ($ps false) or the PowerShell rule; says whether it finds a
+# write (sh copy: pcs and pcf, which read the same rule by character) (M121). No quote, comment or nesting is followed:
+# every ) } or backtick is taken as a closer of every opener of its kind that stands before it. The text is first rewritten:
+# an opener becomes [char]3 ($( ) or [char]4 (${ ), a $ name of the rule and a comma next to a blank or the start or end of
+# a line become the mark [char]1, and what a word loses (quotes, a $ that opens nothing, by the PowerShell rule a backtick)
+# goes; a backslash stays because git counts after one (and with it dropped). A run of backslashes and marks is squeezed
+# to at most four characters: only whether it holds a mark, holds a backslash and ends in a mark counts, and bagPieceRe
+# starts after every backslash, so a long run cost its length squared (M121 rework 2 -- review round 1 blocker 1). Then bagPieceRe finds the fragments (runs without a separator, an
+# opener or a closer) that can matter: one that ends at an opener, one right after a closer, a whole git and a whole write
+# word. $a holds, for a kind of opener and a rest of a word, that the start of the word stood right before such an opener
+# (! in front: git); a fragment after a closer of that kind goes on with it. $gs: git itself was cut, marked or right
+# before $( or ${, so a plain write word after it counts too.
+$script:bagPieceName = @([regex]'\$(?:[0-9@*#?$!-]|[A-Za-z_][A-Za-z0-9_]*)', [regex]'\$(?:[$^?]|(?:[A-Za-z0-9_:]|[^ -~\t\r\n\x0B\x0C])(?:[A-Za-z0-9_:?]|[^ -~\t\r\n\x0B\x0C])*)')
+$script:bagPieceRe = [regex]((
+    '(?<=(?<l>\A|[@\\/]))(?<f>(?:[\x01\\]*[A-Za-z.]){0,7}[\x01\\]*)(?=(?<r>[\x03\x04`]))',
+    '(?<=(?<l>[)}`]))(?<f>(?:[\x01\\]*[A-Za-z.]){1,7}[\x01\\]*)(?=(?<r>[@]|\z))',
+    '(?<=(?<l>\A|[@\\/]))(?<f>[\x01\\]*(?:[Gg][\x01\\]*[Ii][\x01\\]*[Tt](?:[\x01\\]*\.(?:[\x01\\]*[Ee](?:[\x01\\]*[Xx](?:[\x01\\]*[Ee])?)?)?)?|c[\x01\\]*o[\x01\\]*m[\x01\\]*m[\x01\\]*i[\x01\\]*t|p[\x01\\]*u[\x01\\]*s[\x01\\]*h|t[\x01\\]*a[\x01\\]*g|s[\x01\\]*t[\x01\\]*a[\x01\\]*s[\x01\\]*h)[\x01\\]*)(?=(?<r>[@]|\z))'
+    ) -join '|').Replace('@', ' \t\r\n\x0B\x0C(){};&|<>`\x03\x04\x80-\uFFFF')
+$script:bagPieceWords = @('commit', 'push', 'tag', 'stash')
+function Test-BagPiece([string]$s, [bool]$ps) {
+    $z = $s.Replace([char]3, [char]5).Replace([char]4, [char]5).Replace([char]2, [char]1)
+    $z = $script:bagPieceName[[int]$ps].Replace($z, $script:bagDelMark)
+    $z = $z.Replace('$(', [string][char]3).Replace('${', [string][char]4)
+    # the comma is looked at before the backticks go: in push,`` it does not touch the end of the line (as in the sh copy)
+    if ($z.IndexOfAny($(if ($ps) { [char[]]@(3, 4) } else { [char[]]@(3, 4, 96) })) -lt 0) { return $false }
+    if ($z.IndexOf([char]44) -ge 0) { $z = $z -creplace '(?m)(?<=^|[ \t]),|,(?=[ \t]|$)', $script:bagDelMark }
+    if ($ps) { $z = $z.Replace('`', '') }
+    $z = $z -creplace '["''$\u2018-\u201E]', ''
+    if ($z.IndexOf([char]92) -ge 0) { $z = $z -creplace '\\{2,}', '\' -creplace '\x01{2,}', $script:bagDelMark -creplace '(?:\x01\\){2,}', ($script:bagDelMark + '\') }
+    $a = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    $g = $false; $gs = $false
+    for ($m = $script:bagPieceRe.Match($z); $m.Success; $m = $m.NextMatch()) {
+        $fr = $m.Groups['f'].Value; $l = $(if ($m.Groups['l'].Length) { [int]$m.Groups['l'].Value[0] } else { 0 }); $rt = $(if ($m.Groups['r'].Length) { [int]$m.Groups['r'].Value[0] } else { 0 })
+        # character codes, not strings: pwsh compares strings by culture and takes a control character for nothing
+        # ) 41, } 125, backtick 96, / 47, \ 92
+        $lc = $(if ($l -eq 41) { 3 } elseif ($l -eq 125) { 4 } elseif ($l -eq 96) { 96 } else { 0 })
+        $ro = $rt -eq 3 -or $rt -eq 4; $rs = $ro -or $rt -eq 96; $rk = [string][char]$rt; $lk = [string][char]$lc
+        if ($g -and $l -ne 47 -and $l -ne 92) {
+            $f = $fr.Replace('\', '').Replace($script:bagDelMark, '')
+            foreach ($w in $script:bagPieceWords) {
+                if ($f -ceq $w) { if ($ro -or $gs -or $fr.IndexOf([char]1) -ge 0) { return $true } }
+                elseif ($rs -and $f -cne '' -and $w.StartsWith($f, [StringComparison]::Ordinal)) { [void]$a.Add($rk + $w.Substring($f.Length)) }
+            }
+            if ($lc -and $a.Count) {
+                foreach ($h in @($a)) {
+                    if ([int]$h[0] -ne $lc -or [int]$h[1] -eq 33) { continue }
+                    $q = $h.Substring(1)
+                    if ($f -ceq $q) { return $true }
+                    if ($rs -and $q.StartsWith($f, [StringComparison]::Ordinal)) { [void]$a.Add($rk + $q.Substring($f.Length)) }
+                }
+            }
+        }
+        if (-not $gs) {
+            # a fragment with a backslash has two readings, as in Get-BagToks: what stands after the last backslash (a
+            # PowerShell path), and the fragment with its backslashes dropped (bash reads g\it as git), which can also go on
+            # with a cut word (M121 rework 1 -- review round 0 blocker 1; sh copy: pcg)
+            $b = $fr.LastIndexOf([char]92); $gr2 = @($fr.Substring($b + 1)); if ($b -ge 0 -and $l -ne 92) { $gr2 += $fr.Replace('\', '') }
+            for ($k = 0; $k -lt $gr2.Count; $k++) {
+                $gf = $gr2[$k]; $gm = $gf.IndexOf([char]1) -ge 0
+                $f = ($gf.Replace($script:bagDelMark, '') -replace '\.(?:e(?:xe?)?)?$', '').ToLowerInvariant()
+                if ($f -ceq 'git') { $g = $true; if ($ro -or $gm) { $gs = $true } }
+                elseif ($rs -and ($f -ceq 'g' -or $f -ceq 'gi')) { [void]$a.Add($rk + '!' + 'git'.Substring($f.Length)) }
+                if ($lc -and ($b -lt 0 -or $k -eq 1)) {
+                    foreach ($q in @('it', 't')) {
+                        if (-not $a.Contains($lk + '!' + $q)) { continue }
+                        if ($f -ceq $q) { $g = $true; $gs = $true }
+                        elseif ($rs -and $q.StartsWith($f, [StringComparison]::Ordinal)) { [void]$a.Add($rk + '!' + $q.Substring($f.Length)) }
+                    }
+                }
+            }
+        }
+    }
+    return $false
+}
+function Test-Bag([string]$s) {
+    if (Test-BagRead $s) { return $true }
+    # the piece reading (M121): a line continuation and a CR are read both ways, as in Test-BagRead
+    # It runs before the deletion readings: a hit skips them
+    if ($s -cmatch '`|\$[\\\r\n]*[({]') {
+        $rs = @($s); $j = $s -creplace '\\\r?\n', ''; if (-not $j.Equals($s)) { $rs += $j }
+        if ($s.IndexOf([char]13) -ge 0) { foreach ($r in @($rs)) { $rs += $r.Replace([string][char]13, '') } }
+        foreach ($r in $rs) { foreach ($ps in @($false, $true)) { if (Test-BagPiece $r $ps) { return $true } } }
+    }
+    # the deletion readings (M120): the bash rule, then the PowerShell rule -- only a command with $ ` or a comma changes
+    if ($s.IndexOfAny([char[]]@([char]36, [char]96, [char]44)) -lt 0) { return $false }
+    foreach ($ps in @($false, $true)) {
+        $d = Get-BagDelFin (Get-BagDel $s $ps) $ps
+        if (-not [string]::Equals($d, $s, [StringComparison]::Ordinal) -and (Test-BagRead $d)) { return $true }
+    }
+    return $false
+}
 # A line continuation is read both ways: bash joins it outside comments, a comment and PowerShell do not.
 # Only a backslash that is not itself escaped (after an even run of backslashes) joins.
-function Test-Bag([string]$s) {
+function Test-BagRead([string]$s) {
     # prefilter (cost only): with backslashes, quotes, backticks, $ and line breaks dropped, a candidate needs a git word and
     # a write word as substrings -- every reading below drops at most those characters inside a word
     $z = $s -replace '[\\''"`$\r\n\u2018-\u201E]', ''
@@ -643,7 +784,10 @@ function Test-BagMark([string]$s) {
     if ($s -cmatch '\\\r?\n' -or $s -cmatch '[^ \t\r\n\v\f0-9&|<>()][<>]') { return $true }
     # a variable or parameter: PowerShell drops $null, an unset $env:X and (5.1) an empty "$x" from the arguments of a
     # native program, and bash drops an unquoted empty $x (git $null push runs git push) (M119 rework 3 -- review 3)
-    if ($s -cmatch '\$[A-Za-z0-9_@*#?!-]') { return $true }
+    if ($s -cmatch '\$[A-Za-z0-9_@*#?!$^-]') { return $true }
+    # M120 (sh copy: NA AT CM): $ before a character outside ASCII (or a control character), a word-start @ before a word
+    # character (a splat), a comma next to a blank, an operator or the start or end of a line (the 5.1 array operator)
+    if ($s -cmatch '\$[^ -~\t\r\n]' -or $s -cmatch '(?<![^ \t\r\n;&|<>])@[^ \t\r\n;&|<>]' -or $s -cmatch '(?<![^ \t\r\n;&|<>]),|,(?![^ \t\r\n;&|<>])') { return $true }
     # PowerShell starts a comment at a # right after any token (a quote, ] } $x.y) and after VT FF CR; --% hands the rest
     # of the line over verbatim (M119 rework 1 -- review blockers 1 and 2)
     if ($s -cmatch '[^ \t\n;&|]#' -or $s.IndexOf('--%', [StringComparison]::Ordinal) -ge 0) { return $true }

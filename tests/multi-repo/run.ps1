@@ -918,6 +918,147 @@ try {
     Check "A(impl) M119 rw3 ps escaped push joined reading only blocked" $sbx $A ([regex]::Unescape('1|%{git pu`sh}')) 2
     Check "A(impl) M119 rw3 ps escaped tag joined reading only blocked" $sbx $A ([regex]::Unescape('1|%{git ta`g v1}')) 2
     Check "A(impl) M119 rw3 ps escaped status joined reading allowed (negative control)" $sbx $A ([regex]::Unescape('1|%{git sta`tus}')) 0
+    # M120 marks and deletion readings (same cases as run.sh)
+    Check "A(impl) M120 mark-dollar-dollar push blocked (review form 1)" $sbx $A 'git $$ push' 2
+    Check "A(impl) M120 mark-dollar-dollar allowed (negative control)" $sbx $A 'echo $$; git status' 0
+    Check "A(impl) M120 mark-dollar-caret push blocked (review form 2)" $sbx $A 'git $^ push' 2
+    Check "A(impl) M120 mark-dollar-caret allowed (negative control)" $sbx $A 'echo $^; git status' 0
+    Check "A(impl) M120 mark-splat push blocked (review form 3)" $sbx $A 'git @x push' 2
+    Check "A(impl) M120 mark-splat allowed (negative control)" $sbx $A 'git log @x' 0
+    Check "A(impl) M120 mark-dollar-nonascii push blocked (review form 4)" $sbx $A ('git $' + [string][char]0xE9 + ' push') 2
+    Check "A(impl) M120 mark-dollar-nonascii allowed (negative control)" $sbx $A ('echo $' + [string][char]0xE9 + '; git status') 0
+    Check "A(impl) M120 mark-comma ps51 array push blocked (review form 5)" $sbx $A 'git -C . ,push' 2
+    Check "A(impl) M120 mark-comma value before push blocked" $sbx $A 'git -C ., push' 2
+    Check "A(impl) M120 mark-comma allowed (negative control)" $sbx $A 'echo a, b; git status' 0
+    Check "A(impl) M120 mark-comma write word in a string over blocked" $sbx $A 'git log --grep "a, push"' 2
+    Check "A(impl) M120 del bash variable after push blocked" $sbx $A 'git push$x' 2
+    Check "A(impl) M120 del bash command substitution inside push blocked" $sbx $A 'git pu$(x)sh' 2
+    Check "A(impl) M120 del bash backtick substitution inside push blocked" $sbx $A 'git pu`x`sh' 2
+    Check "A(impl) M120 del quoted variable inside push blocked" $sbx $A 'git pu"$x"sh' 2
+    Check "A(impl) M120 del braced variable inside commit blocked" $sbx $A 'git com${x}mit -m a' 2
+    Check "A(impl) M120 del bash positional before push blocked" $sbx $A 'git $1push' 2
+    Check "A(impl) M120 del bash variable after git word blocked" $sbx $A 'git$x push' 2
+    Check "A(impl) M120 del bash variable inside quoted git word blocked" $sbx $A 'g$x"it" push' 2
+    Check "A(impl) M120 del ps scoped variable after push blocked" $sbx $A 'git push$env:TIDE_NOPE' 2
+    Check "A(impl) M120 del ps subexpression inside push blocked" $sbx $A 'git pu$($x)sh' 2
+    Check "A(impl) M120 del ps caret variable after push blocked" $sbx $A 'git push$^' 2
+    Check "A(impl) M120 del bash variable beside backtick blocked" $sbx $A 'git pu$x`y`sh' 2
+    Check "A(impl) M120 mark-pshs-sq glued head over blocked" $sbx $A ([regex]::Unescape('echo x@''a''; echo ''git push''')) 2
+    Check "A(impl) M120 mark-pshs-dq glued head over blocked" $sbx $A ([regex]::Unescape('echo x@\"a\"; echo ''git push''')) 2
+    Check "A(impl) M120 del stash list keeps its read exception allowed (negative control)" $sbx $A 'git stash$x list' 0
+    Check "A(impl) M120 del tag list keeps its read exception allowed (negative control)" $sbx $A 'git tag$x -l' 0
+    Check "A(impl) M120 del variable after a read word allowed (negative control)" $sbx $A 'git log --format=%H$x' 0
+    Check "A(impl) M120 del arithmetic inside push span over blocked" $sbx $A 'git pu$((0))sh' 2
+    Check "A(impl) M120 del mark keeps a dollar before a backtick pair allowed (negative control)" $sbx $A 'git push$`x`x' 0
+    Check "A(impl) M120 daily comma format allowed (negative control)" $sbx $A 'git log --format=%an,%ae' 0
+    Check "A(impl) M120 daily reflog brace allowed (negative control)" $sbx $A 'git rev-parse HEAD@{1}' 0
+    Check "A(impl) M120 daily email value allowed (negative control)" $sbx $A 'git -c user.email=a@b.c log' 0
+    # M120 rework 1 (same cases as run.sh)
+    Check "A(impl) M120 rw1 prefilter dollar before empty ansi quote blocked" $sbx $A 'git pu$x$''''sh' 2
+    Check "A(impl) M120 rw1 prefilter dollar before empty locale quote blocked" $sbx $A 'git pu$x$""sh' 2
+    Check "A(impl) M120 rw1 prefilter dollar before quoted git word blocked" $sbx $A 'g$x$''it'' push' 2
+    Check "A(impl) M120 rw1 span inner parentheses blocked" $sbx $A 'git pu$( (true) )sh' 2
+    Check "A(impl) M120 rw1 span ps empty array subexpression blocked" $sbx $A 'git pu$(@())sh' 2
+    Check "A(impl) M120 rw1 span ps script block subexpression blocked" $sbx $A 'git pu$(if(0){})sh' 2
+    Check "A(impl) M120 rw1 span newline inside subexpression blocked" $sbx $A ('git pu$(' + "`n" + 'true' + "`n" + ')sh') 2
+    Check "A(impl) M120 rw1 span newline inside backticks blocked" $sbx $A ('git pu`' + "`n" + 'true' + "`n" + '`sh') 2
+    Check "A(impl) M120 rw1 span nine nested substitutions blocked" $sbx $A 'git pu$($($($($($($($($(true)))))))))sh' 2
+    Check "A(impl) M120 rw1 span case pattern closes substitution blocked" $sbx $A 'git pu$(case x in x) esac)sh' 2
+    Check "A(impl) M120 rw1 del escaped backticks nested blocked" $sbx $A 'git pu`echo \`x\``sh' 2
+    Check "A(impl) M120 rw1 span keeps stash list read allowed (negative control)" $sbx $A 'echo $((1+2)); git stash list' 0
+    Check "A(impl) M120 rw1 span keeps tag last read allowed (negative control)" $sbx $A 'echo ''$( (a) )''; git tag' 0
+    Check "A(impl) M120 rw1 span read without write word allowed (negative control)" $sbx $A 'git log $( (cd a; git rev-parse HEAD) )' 0
+    Check "A(impl) M120 rw1 del command substitution before a later one blocked" $sbx $A 'git pu$(x)sh $(y)' 2
+    Check "A(impl) M120 rw1 del braced variable before a later one blocked" $sbx $A 'git pu${x}sh ${y}' 2
+    Check "A(impl) M120 rw1 del backtick pair before a later one blocked" $sbx $A 'git pu`x`sh `y`' 2
+    # M120 rework 2 (same cases as run.sh)
+    Check "A(impl) M120 rw2 span later quoted closer blocked" $sbx $A 'git pu$( (true) )sh "a)"' 2
+    Check "A(impl) M120 rw2 span later brace blocked" $sbx $A 'git pu$( (true) )sh {a}' 2
+    Check "A(impl) M120 rw2 span earlier substitution blocked" $sbx $A 'echo $( (true) ) && git pu$( (true) )sh' 2
+    Check "A(impl) M120 rw2 span later substitution blocked" $sbx $A 'git pu$( (true) )sh && echo $( (true) )' 2
+    Check "A(impl) M120 rw2 span ps later quoted closer blocked" $sbx $A 'git pu$(@())sh "x)"' 2
+    Check "A(impl) M120 rw2 span case pattern before a later closer blocked" $sbx $A 'git pu$(case x in x) esac)sh "a)"' 2
+    Check "A(impl) M120 rw2 span inside a subshell blocked" $sbx $A '(git pu$( (true) )sh)' 2
+    Check "A(impl) M120 rw2 span case pattern inside unresolved substitution blocked" $sbx $A 'git pu$( (case x in x) esac) )sh' 2
+    Check "A(impl) M120 rw2 span two inner groups blocked" $sbx $A 'git pu$( (true); (true) )sh' 2
+    Check "A(impl) M120 rw2 span quoted paren inside blocked" $sbx $A 'git pu$( (echo "(" >/dev/null) )sh' 2
+    Check "A(impl) M120 rw2 span single quoted opener before blocked" $sbx $A 'echo ''$( ('' && git pu$( (true) )sh' 2
+    Check "A(impl) M120 rw2 span opener in a comment blocked" $sbx $A ('echo a # $( (' + "`n" + 'git pu$( (true) )sh') 2
+    Check "A(impl) M120 rw2 span escaped paren inside blocked" $sbx $A 'git pu$( (echo \( >/dev/null) )sh' 2
+    Check "A(impl) M120 rw2 del leaves a line continuation over blocked" $sbx $A ('git pu\$x' + "`n" + 'sh') 2
+    Check "A(impl) M120 rw2 del strips a literal subst mark over blocked" $sbx $A ('git pu' + [string][char]2 + 'sh $x') 2
+    Check "A(impl) M120 rw2 span stash list right before a substitution over blocked (M121)" $sbx $A 'git stash$( (true) ) list "a)"' 2
+    Check "A(impl) M120 rw2 span tag list right before a substitution over blocked (M121)" $sbx $A 'git tag$( (true) ) -l "a)"' 2
+    # M120 rework 3: the deletion patterns take a quoted string whole (review round 2 blocker 1) and the span reading
+    # opens a comment where each shell does (blocker 2)
+    Check "A(impl) M120 rw3 del quoted closer inside subexpression blocked" $sbx $A 'git pu$(: '')'' )sh' 2
+    Check "A(impl) M120 rw3 del quoted closer then a quoted word blocked" $sbx $A 'git pu$(: '')'' )sh "x"' 2
+    Check "A(impl) M120 rw3 span quoted closer beside an inner group blocked" $sbx $A 'git pu$(: '')''; (true) )sh' 2
+    Check "A(impl) M120 rw3 del quoted double quote and closer blocked" $sbx $A 'git pu$(: ''")'' )sh' 2
+    Check "A(impl) M120 rw3 del quoted brace inside braced variable blocked" $sbx $A 'git pu${x#''}''}sh' 2
+    Check "A(impl) M120 rw3 del double quoted brace inside braced variable blocked" $sbx $A 'git pu${x%"}"}sh' 2
+    Check "A(impl) M120 rw3 span escaped brace inside braced variable blocked" $sbx $A 'git pu${x#\}}sh' 2
+    Check "A(impl) M120 rw3 del quoted closer in a braced variable in a subexpression blocked" $sbx $A 'git pu$(: ${x#'')''} )sh' 2
+    Check "A(impl) M120 rw3 span comment after a subshell blocked" $sbx $A ('(true)#''' + "`n" + 'git pu$( (true) )sh') 2
+    Check "A(impl) M120 rw3 span ps comment after a quote blocked" $sbx $A ('echo ''a''#''' + "`n" + 'git pu$( (true) )sh') 2
+    Check "A(impl) M120 rw3 span ps comment after a double quote blocked" $sbx $A ('echo "a"#''' + "`n" + 'git pu$( (true) )sh') 2
+    Check "A(impl) M120 rw3 span ps comment after an array blocked" $sbx $A ('echo @(1)#''' + "`n" + 'git pu$( (true) )sh') 2
+    Check "A(impl) M120 rw3 span ps comment after a member blocked" $sbx $A ('echo $x.Length#''' + "`n" + 'git pu$( (true) )sh') 2
+    Check "A(impl) M120 rw3 span ps comment after an index blocked" $sbx $A ('echo $x[0]#''' + "`n" + 'git pu$( (true) )sh') 2
+    Check "A(impl) M120 rw3 del stash list right before a substitution over blocked (M121)" $sbx $A 'git stash$(: '')'' ) list' 2
+    Check "A(impl) M120 rw3 del tag list right before a substitution over blocked (M121)" $sbx $A 'git tag$(: '')'' ) -l' 2
+    Check "A(impl) M120 rw3 span ps escaped quote before a hash over blocked (M121)" $sbx $A ('echo a`''#''' + "`n" + 'git pu$( (true) )sh') 2
+    # M121: the piece reading (same cases as run.sh)
+    Check "A(impl) M121 piece ps comment after an operator blocked" $sbx $A ('$a =#''' + "`n" + 'git pu$( (true) )sh') 2
+    Check "A(impl) M121 piece ps comment after an assigned member blocked" $sbx $A ('$a=$b.c#''' + "`n" + 'git pu$( (true) )sh') 2
+    Check "A(impl) M121 piece ps comment after a stream merge blocked" $sbx $A ('echo a 2>&1#''' + "`n" + 'git pu$( (true) )sh') 2
+    Check "A(impl) M121 piece ps comment after an array member blocked" $sbx $A ('echo 1,$x.Length#''' + "`n" + 'git pu$( (true) )sh') 2
+    Check "A(impl) M121 piece ps comment after a static member blocked" $sbx $A ('echo $x::y#''' + "`n" + 'git pu$( (true) )sh') 2
+    Check "A(impl) M121 piece ps comment after a question mark name blocked" $sbx $A ('echo $x?.y#''' + "`n" + 'git pu$( (true) )sh') 2
+    Check "A(impl) M121 piece ps escaped brace then text in a braced variable blocked" $sbx $A 'git pu${x`}y}sh' 2
+    Check "A(impl) M121 piece ps escaped brace at the end of a braced variable blocked" $sbx $A 'git pu${x`}}sh' 2
+    Check "A(impl) M121 piece whole word before an escaped brace blocked" $sbx $A 'git push${x`}y}' 2
+    Check "A(impl) M121 piece word cut twice blocked" $sbx $A 'git pu$( (true) )s$( (true) )h' 2
+    Check "A(impl) M121 piece git word cut blocked" $sbx $A 'g$( (true) )it push' 2
+    Check "A(impl) M121 piece git path cut blocked" $sbx $A '/usr/bin/gi$( (true) )t push' 2
+    Check "A(impl) M121 piece both words cut blocked" $sbx $A 'g$( (true) )it pu$( (true) )sh' 2
+    Check "A(impl) M121 piece ansi quote inside blocked" $sbx $A 'git pu$(: $''\'''')sh' 2
+    Check "A(impl) M121 piece ps block comment inside blocked" $sbx $A 'git pu$(<# '' #>)sh' 2
+    Check "A(impl) M121 piece heredoc inside blocked" $sbx $A ('git pu$(cat <<''E'' >/dev/null' + "`n" + '''' + "`n" + 'E' + "`n" + ')sh') 2
+    Check "A(impl) M121 piece case pattern with a paren inside blocked" $sbx $A 'git pu$(case x in (x) : '')'';; esac)sh' 2
+    Check "A(impl) M121 piece backticks across lines after a quote blocked" $sbx $A ('(true)#''' + "`n" + 'git pu`' + "`n" + 'true' + "`n" + '`sh') 2
+    Check "A(impl) M121 piece opener across a line continuation blocked" $sbx $A ('git pu$\' + "`n" + '( (true) )sh') 2
+    Check "A(impl) M121 piece quoted opener swallows a marked word blocked" $sbx $A 'git -c a.b=''$('' push$x -c a.b='')''' 2
+    Check "A(impl) M121 piece ps scoped name in a cut word blocked" $sbx $A 'git pu$( (true) )s$x:y''''h' 2
+    Check "A(impl) M121 piece braced quote in a double quoted word blocked" $sbx $A 'git push"${x-''}" a''}b''' 2
+    Check "A(impl) M121 piece ps name with a question mark blocked" $sbx $A 'git push$x?' 2
+    Check "A(impl) M121 piece quoted closer over blocked" $sbx $A 'git log --grep ''pu$( x'' '')sh''' 2
+    Check "A(impl) M121 piece marked list word inside a substitution over blocked" $sbx $A 'x=$(git tag$x -l)' 2
+    Check "A(impl) M121 piece words apart from the substitution allowed (negative control)" $sbx $A 'git log pu $( (true) ) sh' 0
+    Check "A(impl) M121 piece closer before the opener allowed (negative control)" $sbx $A 'git log $( (true) )sh pu$x' 0
+    Check "A(impl) M121 piece closer of another kind allowed (negative control)" $sbx $A 'git log "pu\${x" "a)sh"' 0
+    Check "A(impl) M121 piece cut word before git allowed (negative control)" $sbx $A 'echo pu$( (true) )sh; git status' 0
+    Check "A(impl) M121 piece longer word allowed (negative control)" $sbx $A 'git log xpu$( (true) )shed' 0
+    Check "A(impl) M121 piece daily read with substitutions allowed (negative control)" $sbx $A 'git log --format=%H $(git rev-parse HEAD)..${b} -- "$(pwd)/push.txt"' 0
+    Check "A(impl) M121 del bash name before a positional glued to git blocked" $sbx $A '$x$1git push' 2
+    Check "A(impl) M121 piece text apart from the closer allowed (negative control)" $sbx $A 'git log pu$( (true) ) sh' 0
+    Check "A(impl) M121 joined backtick reading of a list pattern over blocked" $sbx $A '1|%{git tag -l`;}' 2
+    Check "A(impl) M121 piece rw1 backslash in git before a cut word blocked" $sbx $A 'g\it pu$( (true) )sh' 2
+    Check "A(impl) M121 piece rw1 backslash in git before a word at an opener blocked" $sbx $A 'g\it push$( (true) )' 2
+    Check "A(impl) M121 piece rw1 git cut before a backslash blocked" $sbx $A 'g$( (true) )\it push' 2
+    Check "A(impl) M121 piece rw1 git cut after a backslash blocked" $sbx $A 'g\i$( (true) )t push' 2
+    Check "A(impl) M121 piece rw1 backslash in git at an opener blocked" $sbx $A 'g\it$( (true) ) push' 2
+    Check "A(impl) M121 piece rw1 backslash in git after a path blocked" $sbx $A '/mingw64/bin/gi\t pu$( (true) )sh' 2
+    Check "A(impl) M121 piece rw1 backslash in git after command blocked" $sbx $A 'command g\it pu$( (true) )sh' 2
+    Check "A(impl) M121 piece rw1 backslash in a longer word allowed (negative control)" $sbx $A 'xg\it pu$( (true) )sh' 0
+    Check "A(impl) M121 piece rw1 backslash in git before a read allowed (negative control)" $sbx $A 'g\it log pu $( (true) ) sh' 0
+    # M121 rework 3 (same cases as run.sh)
+    Check "A(impl) M121 rw3 del ps51 comma before a braced variable blocked" $sbx $A 'git push,${x}' 2
+    Check "A(impl) M121 rw3 del ps51 comma before a braced variable holding a dollar blocked" $sbx $A 'git push,${a$b}' 2
+    Check "A(impl) M121 rw3 del ps51 comma before a braced variable after an open brace blocked" $sbx $A 'echo ''${''; git push,${x}' 2
+    Check "A(impl) M121 rw3 piece comma before a joined line that starts with a blank over blocked" $sbx $A ('git $(x) push,\' + "`n" + ' origin') 2
+    Check "A(impl) M121 rw3 scan ps curly quotes around a separator blocked" $sbx $A ('echo ' + [char]0x2018 + 'a;b' + [char]0x2019 + '; git -C ' + [char]0x2018 + 'a b' + [char]0x2019 + ' push') 2
+    Check "A(impl) M121 rw3 del read with an escaped backtick left open allowed (negative control)" $sbx $A 'git log # `\`\`' 0
     # 11: phase=debug guard regression (M29 decision 2) -- debug is phase!=release, so the
     # EXISTING rules apply with the guard left unmodified: writes block, reads pass.
     # As in scenario 10, reads-allow AND writes-block are asserted together in the same phase
