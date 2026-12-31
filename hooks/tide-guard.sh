@@ -305,8 +305,18 @@ BEGIN {
     sp = 1; X[1] = "T"; OD = 1; CT[1] = "T"; CB = ""; CL = 0; KN[1] = 0; WS = 1; NO = 0; CPN = 1
     RSV["then"] = RSV["do"] = RSV["else"] = RSV["elif"] = RSV["if"] = RSV["while"] = RSV["until"] = RSV["!"] = RSV["{"] = RSV["time"] = RSV["coproc"] = 1
     SPRE = PS ? "[\\\\\047\"$`#<>(@]" : "[\\\\\047\"$`#<>(]"
-    URE = "\302[\205\240]|\341\232\200|\343\200\200|\342\201\237|\342\200[\200-\212\250\251\257]"
-    SQRE = "\342\200[\230-\233]"; DQRE = "\342\200[\234-\236]"
+    # the blanks of PowerShell outside ASCII, one pattern each: mawk runs a gsub of an alternation in time quadratic in the line (M121 rework 3)
+    UN = split("\302[\205\240] \341\232\200 \343\200\200 \342\201\237 \342\200[\200-\212\250\251\257]", URE, " ")
+    SQRE = "\342\200[\230-\233]"; DQRE = "\342\200[\234-\236]"; GK = ("version" in PROCINFO)
+}
+# rp(S, RE, REP) -- S with every match of RE replaced. gawk 5.0.0 (Git Bash) runs a gsub in time proportional to the matches
+# times the line, so a long line goes by split and a pairwise join there, as rs of bag_awk does (M121 rework 3 -- review
+# round 2 recommendation 3: 65536 curly quotes took 48 seconds). gawk alone has PROCINFO["version"].
+function rp(s, re, rep,    n, w, i) {
+    if (!GK || length(s) <= 4096) { gsub(re, rep, s); return s }
+    n = split(s, RA, re)
+    for (w = 1; w < n; w *= 2) for (i = 1; i + w <= n; i += 2 * w) RA[i] = RA[i] rep RA[i + w]
+    return RA[1]
 }
 function put(c) { if (NO) return; CB = CB c; if (++CL >= 512) { K[OD, ++KN[OD]] = CB; CB = ""; CL = 0 } }
 function pm(c) { put((c in MK) ? MK[c] : c) }
@@ -378,8 +388,8 @@ function hd(j,    d, t, c, q) {
 }
 {
     r = $0; st = 1; BKE = 0; HQ = 0
-    if (PS && (index(r, "\302") || index(r, "\341") || index(r, "\342") || index(r, "\343"))) gsub(URE, " ", r)
-    if (PS && index(r, "\342\200")) { gsub(SQRE, "\047", r); gsub(DQRE, "\"", r) }
+    if (PS && (index(r, "\302") || index(r, "\341") || index(r, "\342") || index(r, "\343"))) for (i = 1; i <= UN; i++) r = rp(r, URE[i], " ")
+    if (PS && index(r, "\342\200")) r = rp(rp(r, SQRE, "\047"), DQRE, "\"")
     t = X[sp]
     # a heredoc ends on its delimiter line even inside a substitution its body opened (M118 rework 2)
     if (NH && t != "H") {
@@ -571,6 +581,24 @@ uq=$(printf '[\342\200\230\342\200\231\342\200\232\342\200\233\342\200\234\342\2
 #     command line drops it: git 'pu"sh') (M119 rework 2 -- review blocker 2).
 #     a variable or parameter $ followed by an ASCII letter, digit or one of _ @ * # ? ! - (an empty or unset value drops the
 #     argument: git $null push, git $env:X push, git "$x" push in 5.1) (M119 rework 3 -- review round 2 recommendation 3).
+#     $ followed by $ ^ or a character outside ASCII (PowerShell variables: git $$ push runs git push), an @ that starts a
+#     word and is followed by a word character (a PowerShell splat drops the argument: git @x push), and a comma next to a
+#     blank, an operator or the start or end of a line (Windows PowerShell 5.1 reads it as the array operator: git -C . ,push
+#     runs git -C . push) (M120).
+#   deletion readings: a command with a mark is also read with every construct deleted that a shell can turn into
+#     nothing inside a word, once by the bash rule ($(...) and backtick substitutions, ${...}, $ with one of 0-9 @ * # ? $ ! -,
+#     $ with a name of letters, digits and _) and once by the PowerShell rule ($(...), ${...}, $ with one of
+#     $ ^ ?, $ with a name of letters, digits, _, : and characters outside ASCII, a comma next to a blank or the start or end
+#     of a line): git push$x, git pu$(x)sh, git pu"$x"sh, git$x push (bash) and git -C . ,push (5.1) run the write (M120).
+#     A deletion reading is read only if it differs from the command and still holds a git word and a write word.
+#   piece reading: a command with a $( ${ or backtick is also read for a write word or git cut by substitutions, without
+#     following quotes, comments or nesting: a piece of the word stands right before an opener, and the rest of it right
+#     after a closer that may match (any later ) for $( , any later } for ${ , any later backtick for a backtick), through
+#     any number of openers and closers. The write word must come after a git word (whole or cut). A write word right before
+#     a $( or ${ counts too, and in such a command so does one with a $ name in or beside it. git pu$( (true) )sh,
+#     git pu$(case x in x) esac)sh, git pu$(: SQ)SQ )sh and $a =#SQ before a line with git pu$( (true) )sh run the write (SQ
+#     is an apostrophe). The read exceptions do not hold for such a word: git tag$(x) -l is blocked (M121 -- it replaces
+#     the span reading of M120, which followed the quotes, comments and nesting of each shell).
 # bag_awk prints W when the bag reading finds a candidate and a mark stands, and nothing otherwise.
 bag_awk='
 BEGIN { for (i = 128; i < 256; i++) HB[sprintf("%c", i)] = 1
@@ -582,7 +610,34 @@ BEGIN { for (i = 128; i < 256; i++) HB[sprintf("%c", i)] = 1
     m = split(" \t\r\n\013\014(){};&|<>", RW, ""); for (i = 1; i <= m; i++) SP[RW[i]] = 1
     for (i in HB) SP[i] = 1
     m = split(";&|(){}\n\r", RW, ""); for (i = 1; i <= m; i++) BD[RW[i]] = 1
-    SF = "^[-A-Za-z0-9._/:=+%^]+$" }
+    SF = "^[-A-Za-z0-9._/:=+%^]+$"
+    # M120 marks: $ before a character outside ASCII (or a control character), a word-start @ before a word character,
+    # a comma next to a blank or an operator -- matched on the line padded with blanks (no anchors -- BWK awk)
+    NA = "[$][^ -~\t\r]"; AT = "[ \t\r;&|<>]@[^ \t\r;&|<>]"; CM = "[ \t\r;&|<>],|,[ \t\r;&|<>]"
+    # DS and DR (the ${ } of the bash rule) take a quoted string whole and stop at a backslash, a backtick, a # (DS only) or
+    # (inside a double-quoted string) a $, and DP stops at a backtick (PowerShell escapes the } with it): such a substitution
+    # is left to the piece reading (M120 rework 3, M121). Every pattern stops at the next opener of its own kind: DT at an
+    # escaped backtick, DP at a { (PowerShell rejects a bare { in the name of a ${ }). One that read on from every opener to
+    # the end of a line that closes none took time quadratic in the line: 128KB of escaped backticks 64 seconds in gawk
+    # (M121 rework 3 -- review round 2 blocker 1)
+    DS = "[$][(]([^()\047\"\\\\#`]|\047[^\047]*\047|\"[^\"\\\\$`]*\")*[)]"
+    # the bash rule deletes $ names (DV) first and ${ } (DR) only on a line that holds ${, and dl writes DV as a regex
+    # literal for the per-line gsub (keep the two equal): BusyBox awk compiles a regex string again at every gsub, and
+    # one string for both cost del-lines 1.3x of v2.78.0 (M120 rework 3). DV first keeps $${x} as $$ then {x}
+    DV = "[$]([0-9@*#?$!-]|[A-Za-z_][A-Za-z0-9_]*)"; DR = "[$][{]([^}\047\"\\\\`$]|\047[^\047]*\047|\"[^\"\\\\$`]*\")*[}]"; DT = "`([^`\\\\]|\\\\[^`])*`"
+    DP = "[$]([{][^{}`]*[}]|[$^?]|([A-Za-z0-9_:]|[^ -~\t\r])([A-Za-z0-9_:?]|[^ -~\t\r])*)"
+    # tables of the piece reading: PW the write words, PX a start of one to its rest, RM every rest, SB every piece of a
+    # rest, RG the rests of git, BN and PN the characters of a bash and a PowerShell name
+    m = split("commit push tag stash", RW, " ")
+    for (i = 1; i <= m; i++) { PW[RW[i]] = 1; n = length(RW[i]); for (j = 1; j < n; j++) { r = substr(RW[i], j + 1); PX[substr(RW[i], 1, j)] = r; RM[r] = 1; for (k = 1; k <= n - j; k++) SB[substr(r, 1, k)] = 1 } }
+    RG["it"] = 1; RG["t"] = 1
+    m = split("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_", RW, ""); for (i = 1; i <= m; i++) { BN[RW[i]] = 1; PN[RW[i]] = 1 }
+    m = split("0123456789:", RW, ""); for (i = 1; i <= m; i++) PN[RW[i]] = 1
+    for (i = 1; i < 32; i++) if (i != 9 && i != 10 && i != 13) PN[sprintf("%c", i)] = 1
+    PN[sprintf("%c", 127)] = 1; for (i in HB) PN[i] = 1
+    # PF: what the prefilter of dlall drops -- one class and no alternation (mawk runs a gsub of a top-level alternation in
+    # time quadratic in the line). It drops [ ] ^ too, which only lets more through (M121 rework 3)
+    PF = "[^ !#%&(-Z_a-~]"; GK = ("version" in PROCINFO); LG = 4096 }
 { L[NR] = $0 }
 function mark(    k, m, j, c, r, q, sk, cm, wn, wq, wb, wl) {
     for (k = 1; k <= NR; k++) {
@@ -592,7 +647,8 @@ function mark(    k, m, j, c, r, q, sk, cm, wn, wq, wb, wl) {
         if (k < NR && (r ~ /\\$/ || r ~ /\\\r$/)) return 1
         # a variable or parameter: PowerShell drops $null, an unset $env:X and (5.1) an empty "$x" from the arguments of a
         # native program, and bash drops an unquoted empty $x (git $null push runs git push) (M119 rework 3 -- review 3)
-        if (match(r, /\$[A-Za-z0-9_@*#?!-]/)) return 1
+        if (match(r, /\$[A-Za-z0-9_@*#?!$^-]/)) return 1
+        if (match(r, NA) || match(" " r " ", AT) || match(" " r " ", CM)) return 1
         if (match(r, GL)) return 1
         # PowerShell starts a comment at a # right after any token (a quote, ] } $x.y) and after VT FF CR; --% hands the rest
         # of the line over verbatim (M119 rework 1 -- review blockers 1 and 2)
@@ -696,13 +752,212 @@ function bag1(    i, j, t, rd) {
     }
     return 0
 }
+# dl R PS -- one line R with every construct deleted that the shell (PS 0: bash, 1: PowerShell) can turn into nothing
+# inside a word (M120). A construct becomes a \001 mark first and the marks go at the end, so each construct is found
+# where it stands in the line: deleting one outright would glue the text after it onto a name before it ($x then a
+# backtick pair then sh would read as the name xsh). A $( ) becomes \002 (DS), every other construct \001. A pass marks the innermost substitutions; nested ones go from the
+# inside out, eight passes at most. Every pattern starts with one character and has no top-level alternation: mawk runs
+# a gsub of a top-level alternation in time quadratic in the line (M120 T06 -- 512KB of $x took 302 seconds).
+# rs S RE REP -- S with every match of RE replaced by REP, the count in RN, by split and a pairwise join (tj). gawk
+# (5.0.0 in Git Bash) runs a gsub in time proportional to the matches times the line, so a line of 100000 $x took
+# minutes; split and tj are linear there. Only a long line in gawk takes this way (LG): BusyBox awk splits on a regex
+# in quadratic time and its gsub is linear, and on short lines the plain gsub is cheaper in every awk (M120 T06 --
+# measured on one line of $x words up to 786KB and on the latency forms).
+function rs(s, re, rep,    k) {
+    k = split(s, DLA, re); RN = (k > 1) ? k - 1 : 0
+    return tj(k, rep)
+}
+function tj(k, sep,    w, i) {
+    for (w = 1; w < k; w *= 2) for (i = 1; i + w <= k; i += 2 * w) DLA[i] = DLA[i] sep DLA[i + w]
+    return k ? DLA[1] : ""
+}
+function dl(r, ps,    i, n) {
+    if (GK && length(r) > LG) {
+        for (i = 0; i < 8; i++) {
+            r = rs(r, DS, "\002"); n = RN; if (n) D2 = 1
+            r = rs(r, ps ? DP : DV, "\001"); n += RN
+            if (!ps && index(r, "${")) { r = rs(r, DR, "\001"); n += RN }
+            if (!ps) { r = rs(r, DT, "\001"); n += RN }
+            if (!n) break
+        }
+        return r
+    }
+    # each pass runs only when the line holds its head character, and the next pass only when a `$` or backtick is
+    # left -- every pattern starts with one (many short lines pay per gsub -- M120 T06)
+    for (i = 0; i < 8; i++) {
+        n = (DK && index(r, "$(")) ? gsub(DS, "\002", r) : 0; if (n) D2 = 1
+        n += ps ? gsub(DP, "\001", r) : gsub(/[$]([0-9@*#?$!-]|[A-Za-z_][A-Za-z0-9_]*)/, "\001", r)   # = DV
+        if (!ps && index(r, "${")) n += gsub(DR, "\001", r)
+        if (!ps && index(r, "`")) n += gsub(DT, "\001", r)
+        if (!n || !(index(r, "$") || (!ps && index(r, "`")))) break
+    }
+    return r
+}
+# dlfn R PS -- the marks of dl (\001 and \002) go, and by the PowerShell rule a comma next to a blank or the start or end of the line too
+function dlfn(r, ps) {
+    if (GK && length(r) > LG) {
+        r = rs(rs(r, "\001", ""), "\002", "")
+        if (!ps) return r
+        r = rs(rs(rs(rs(" " r " ", " ,", " "), "\t,", "\t"), ", ", " "), ",\t", "\t")
+        return substr(r, 2, length(r) - 2)
+    }
+    if (index(r, "\001")) gsub(/\001/, "", r)
+    if (D2 && index(r, "\002")) gsub(/\002/, "", r)
+    if (!ps || !index(r, ",")) return r
+    r = " " r " "; gsub(/ ,/, " ", r); gsub(/\t,/, "\t", r); gsub(/, /, " ", r); gsub(/,\t/, "\t", r)
+    return substr(r, 2, length(r) - 2)
+}
+# pcs V CJ CD -- the piece reading of the command (the lines O) by the bash rule (V 0) or the PowerShell rule (V 1); says
+# whether it finds a write (M121; ps1 copy: Test-BagPiece). No quote, comment or nesting is followed: every ) } or backtick
+# is taken as a closer of every opener of its kind that stands before it, so no context can hide the end of a
+# substitution. The text is cut into fragments at the separators of toks, the openers $( ${ and (bash) backtick and the
+# closers ) } and backtick. Inside a fragment a quote, a curly quote, a backslash, a $ that opens nothing and (PowerShell)
+# a backtick are lost, and so are a \001 or \002, a $ name of the rule and a comma next to a blank or the start or end of a
+# line, which mark the fragment (nm). A[T, R] says that the start of a word stood right before an opener of the kind T
+# and that R is the rest of the word (! in front: git). A fragment right after a closer of the kind T goes on with every R
+# of A[T, R], and one that ends at an opener hands its own rest on, so a word can be cut any number of times and a closer
+# costs a bounded number of steps. git counts after a / or \ too, with a \ dropped inside it, in any case and with .exe. A write word counts only after
+# git, and only when it was cut, stands right before $( or ${, or is marked (a plain one is left to the bag readings), or
+# when git itself was one of those (gs). CJ joins a line continuation; CD drops every CR (else a CR separates). DF says that
+# the PowerShell rule may read something else than the bash rule did. Only a word between blanks that can change the state
+# is read by character. pcf RT ends a fragment at RT: ( or { for $( or ${, a backtick, or nothing for a separator or a closer.
+function pcf(rt,    r, op) {
+    op = (rt == "(" || rt == "{")
+    if (g && fn < 7) {
+        if (f in PW) { if (op) ht = 1; else if (gs || nm) wh = 1 }
+        else if (rt != "" && (f in PX)) { A[rt, PX[f]] = 1; AN[rt] = 1 }
+        if (lc in AN) {
+            if (!fn) { if (rt != "" && rt != lc) { AN[rt] = 1; for (r in RM) if ((lc, r) in A) A[rt, r] = 1 } }
+            else if (f in SB) for (r in RM) if ((lc, r) in A) {
+                if (f == r) ht = 1
+                else if (rt != "" && index(r, f) == 1) { A[rt, substr(r, fn + 1)] = 1; AN[rt] = 1 }
+            }
+        }
+    }
+    if (!gs) { pcg(rt, op, gf, gn, gm, gr); if (gb && !gs) pcg(rt, op, kf, kn, km, kr) }
+    f = ""; gf = ""; fn = 0; gn = 0; nm = 0; gm = 0; gr = 0; gb = 0; lc = ""
+}
+# pcg RT OP U N M R -- the git part of pcf for one reading U of the fragment (N characters, marked M; R: it starts after a
+# / or a backslash, so it does not go on with a cut word). A fragment with a backslash has two, as emit gives toks two:
+# what stands after the last backslash (a PowerShell path), and the fragment with its backslashes dropped (bash reads
+# g\it as git) (M121 rework 1 -- review round 0 blocker 1)
+function pcg(rt, op, u, n, m, r0,    d, r) {
+    if (n > 7 || !(n || (lc in GN))) return
+    u = tolower(u); d = index(u, "."); if (d && index(".exe", substr(u, d)) == 1) u = substr(u, 1, d - 1)
+    if (u == "git") { g = 1; if (op || m) gs = 1 }
+    else if (rt != "" && (u == "g" || u == "gi")) { A[rt, (u == "g") ? "!it" : "!t"] = 1; GN[rt] = 1 }
+    if (!r0 && (lc in GN)) for (r in RG) if ((lc, "!" r) in A) {
+        if (u == r) { g = 1; gs = 1 }
+        else if (rt != "" && (u == "" || index(r, u) == 1)) { A[rt, "!" substr(r, length(u) + 1)] = 1; GN[rt] = 1 }
+    }
+}
+function pcs(v, cj, cd,    k, z, n, m, i, j, w, c, ds, ct, ce, ld, op, dt) {
+    split("", A); split("", AN); split("", GN); f = ""; gf = ""; fn = 0; gn = 0; nm = 0; gm = 0; gr = 0; gb = 0; lc = ""
+    g = 0; gs = 0; ht = 0; wh = 0; op = 0; ds = 0; ct = 0; dt = 0
+    for (k = 1; k <= NR; k++) {
+        z = O[k]; ce = 0
+        if (cj && k < NR && z ~ /\\\r?$/) { sub(/\\\r?$/, "", z); ce = 1 }
+        if (index(z, "\r")) z = rs(z, "\r", cd ? "" : ";")
+        if (index(z, "\013") || index(z, "\014")) z = rs(z, "[\013\014]", ";")
+        n = split(z, WD, " "); ld = (z ~ /^[ \t]/)
+        if (dt && (!ct || ld)) { pcf(""); ds = 0; dt = 0 }
+        for (j = 1; j <= n; j++) {
+            if (j > 1 && dt) { pcf(""); ds = 0; dt = 0 }
+            w = WD[j]
+            if (!((ce && j == n) || dt) && !(gs ? w ~ /[$`)}\\"\047,;&|<>({\001\002cpts]/ : g ? w ~ /[$`)},\001\002]/ : w ~ /[gG$`)}]/)) continue
+            m = split(w, CC, ""); dt = 1
+            for (i = 1; i <= m; i++) {
+                c = CC[i]
+                if (ds == 1) {
+                    ds = 0
+                    if (c == "(" || c == "{") { pcf(c); op = 1; continue }
+                    if (v) {
+                        if (c == "$" || c == "^" || c == "?") { nm = 1; gm = 1; km = 1; continue }
+                        if (c in PN) { ds = 2; nm = 1; gm = 1; km = 1; continue }
+                    } else {
+                        if (c in BN) { ds = 2; nm = 1; gm = 1; km = 1; continue }
+                        if (c != "$" && c != "?" && c != "\"" && c != "\047") DF = 1
+                        if (index("0123456789@*#?$!-", c)) { nm = 1; gm = 1; km = 1; continue }
+                    }
+                } else if (ds == 2) {
+                    if (v ? ((c in PN) || c == "?") : ((c in BN) || index("0123456789", c))) continue
+                    ds = 0; if (!v && ((c in PN) || c == "?")) DF = 1
+                }
+                if (c == "$") { ds = 1; continue }
+                if (c == "\"" || c == "\047") continue
+                if (c == "\001" || c == "\002") { nm = 1; gm = 1; km = 1; continue }
+                if (c == "\\") { if (!gb) { gb = 1; kf = gf; kn = gn; km = gm; kr = gr }; gf = ""; gn = 0; gm = 0; gr = 1; continue }
+                if (c == "`") { DF = 1; if (v) continue; pcf(c); lc = c; op = 1; continue }
+                if (c == ")" || c == "}") { pcf(""); lc = (c == ")") ? "(" : "{"; continue }
+                if (c in SP) {
+                    if (c == "\342" && CC[i + 1] == "\200" && index("\230\231\232\233\234\235\236", CC[i + 2])) { i += 2; continue }
+                    pcf(""); continue
+                }
+                if (c == "," && ((i == 1 && (j > 1 || !ct || ld)) || (i == m && (j < n || !ce || z ~ /[ \t]$/ || O[k + 1] ~ /^([ \t]|$)/)))) { nm = 1; gm = 1; km = 1; continue }
+                if (fn < 7) { f = f c; fn++ }
+                if (c == "/") { gf = ""; gn = 0; gm = 0; gr = 1; gb = 0 } else { if (gn < 8) { gf = gf c; gn++ }; if (gb && kn < 8) { kf = kf c; kn++ } }
+            }
+            if (ht) return 1
+        }
+        if (ce && dt && z ~ /[ \t]$/) { pcf(""); ds = 0; dt = 0 }
+        ct = ce
+    }
+    pcf("")
+    return ht || (wh && op)
+}
+# dlall PS -- puts the deletion reading of every line in L (the command itself stays in O) and says whether it is worth
+# reading: it differs from the command and the reading, with every character that a word can lose dropped (quotes,
+# backslashes, backticks, $, CR and anything outside printable ASCII -- at least what toks drops inside a word, so the
+# prefilter never turns a reading down that bag1 would find a candidate in) and its lines joined, holds git and a write
+# word. The lines are not joined into one string (appending is quadratic in mawk and BusyBox awk -- M114): each line is
+# checked with the last five characters of the lines before it in front. The PowerShell reading is not worth reading
+# when every line came out as the bash reading did: the same lines were already read (M120 T06). A reading sets CN when
+# one of its lines ends in a backslash (a deletion can leave one: git pu\$x then sh on the next line) (M120 rework 2).
+function dlall(ps,    k, z, ch, t, g, w, sm) {
+    ch = 0; sm = 1
+    for (k = 1; k <= NR; k++) {
+        L[k] = O[k]
+        if (index(O[k], "$") || index(O[k], "`") || index(O[k], ",")) {
+            DK = PK[k]; L[k] = dl(O[k], ps)
+            if ((GK && length(L[k]) > LG) || (ps && index(L[k], ","))) L[k] = dlfn(L[k], ps)
+            else { if (index(L[k], "\001")) gsub(/\001/, "", L[k]); if (D2 && index(L[k], "\002")) gsub(/\002/, "", L[k]) }
+            if (L[k] != O[k]) ch = 1
+        }
+        if (ps) { if (L[k] != DL0[k]) sm = 0 } else DL0[k] = L[k]
+    }
+    if (!ch || (ps && sm)) return 0
+    t = ""; g = 0; w = 0
+    for (k = 1; k <= NR && !(g && w); k++) {
+        z = L[k]; if (GK && length(z) > LG) z = rs(z, PF, ""); else gsub(/[^ !#%&(-Z_a-~]/, "", z); z = t z   # = PF
+        if (index(tolower(z), "git")) g = 1
+        if (index(z, "commit") || index(z, "push") || index(z, "tag") || index(z, "stash")) w = 1
+        t = (length(z) > 5) ? substr(z, length(z) - 4) : z
+    }
+    if (!(g && w)) return 0
+    CN = 0; for (k = 1; k < NR && !CN; k++) if (L[k] ~ /\\\r?$/) CN = 1
+    return 1
+}
 END {
     if (!mark()) exit
     bt = 0; cn = 0; hc = 0
-    for (k = 1; k <= NR; k++) { if (index(L[k], "`")) bt = 1; if (k < NR && L[k] ~ /\\\r?$/) cn = 1; if (index(L[k], "\r")) hc = 1 }
+    # PK: the lines with a paren, brace or backtick -- only they can hold a $( ) for DS or an opener for the piece reading
+    # (one regex scan per line here instead of index calls per line and rule in dlall: BusyBox paid 2 to 3% on del-lines --
+    # M120 rework 1). OP: a $( ${ or backtick stands in the command (or a $ that a dropped CR or a joined line
+    # continuation may turn into one). D2 says a \002 can stand in a line of dl, so the marks are stripped: dl set it when
+    # DS matched, and it is set here when the command itself holds one (the PowerShell copy strips [char]2 always -- M120
+    # review round 1 minor 3)
+    for (k = 1; k <= NR; k++) { if (index(L[k], "`")) bt = 1; if (k < NR && L[k] ~ /\\\r?$/) cn = 1; if (index(L[k], "\r")) hc = 1; if (L[k] ~ /[(){`\002]/) { PK[k] = 1; if (index(L[k], "\002")) D2 = 1; if (!OP && (index(L[k], "`") || index(L[k], "$(") || index(L[k], "${"))) OP = 1 } }
+    if (!OP && (cn || hc)) for (k = 1; k <= NR; k++) if (index(L[k], "$\r") || (k < NR && L[k] ~ /[$]\\\r?$/)) OP = 1
     # a line continuation is read both ways: bash joins it outside comments, a comment and PowerShell do not
     # a command with a CR is read again with every CR dropped (Git Bash)
     for (d = 0; d <= hc; d++) for (c = 0; c <= cn; c++) { toks(0, c, d); if (bag1()) { print "W"; exit }; if (bt) { toks(1, c, d); if (bag1()) { print "W"; exit } } }
+    # the piece reading (M121): the bash rule, and the PowerShell rule when it may differ (DF); a line continuation and a CR
+    # are read both ways. It runs before the deletion readings: it is the cheaper one, and a hit skips them
+    for (k = 1; k <= NR; k++) O[k] = L[k]
+    if (OP) for (d = 0; d <= hc; d++) for (c = 0; c <= cn; c++) { DF = 0; if (pcs(0, c, d) || (DF && pcs(1, c, d))) { print "W"; exit } }
+    # the deletion readings (M120): the bash rule, then the PowerShell rule; a line continuation is read both ways when the
+    # reading has one (CN -- a deletion can leave a backslash at the end of a line)
+    for (v = 0; v <= 1; v++) if (dlall(v)) for (d = 0; d <= hc; d++) for (c = 0; c <= CN; c++) { toks(0, c, d); if (bag1()) { print "W"; exit }; if (bt) { toks(1, c, d); if (bag1()) { print "W"; exit } } }
 }'
 # scn PS [COMMAND] -- reads COMMAND (or stdin) through scan_awk and judges the pieces with judge_awk (FIN).
 scn() {

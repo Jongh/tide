@@ -4,7 +4,7 @@
 #
 # usage: sh measure.sh GUARD [FORMS] [SIZES]
 #   GUARD  path to a tide-guard.sh copy (the working-tree one, or `git show v2.76.0:hooks/tide-guard.sh`)
-#   FORMS  space-separated form names (default: all fourteen, see below)
+#   FORMS  space-separated form names (default: all twenty-three, see below)
 #   SIZES  space-separated command sizes in bytes (default: 64KB 128KB 256KB 512KB 1MB)
 # env:
 #   GUARD_LATENCY_AWK      label for the {awk} column (default: detected from `awk`)
@@ -31,12 +31,34 @@
 # that write; with no quote, backslash or `#` the mark tracker takes its fast path); bag-four holds a backtick
 # and a line continuation, so the bag reads its words four times (split and joined at backticks, each with and
 # without the continuation joined) and finds no write (want 0).
+# del-tail and del-lines are the forms the deletion reading (M120) reads to the end: every `$x` / `$y` is a
+# construct it deletes, and only with all of them deleted does the `push$x` at the end read as push (want 2 --
+# v2.78.0 lets both through). del-tail is one line, del-lines many short lines. The deletion is a gsub per kind
+# of construct; on one long line mawk ran a top-level alternation and gawk 5.0.0 ran any gsub with many matches
+# in time quadratic in the length (M120 T06 -- the fourteen forms above did not show either).
+# (Up to M120 they ended in `pu$(x)sh`; the piece reading of M121 finds that before the deletion runs.)
+# span-tail is del-tail with a substitution the deletion cannot resolve at the end (`pu$( (x) )sh`): only the piece
+# reading (M121, the span reading before it) sees that write, after it read every `$x` (want 2 -- v2.78.0 lets it
+# through; the M120 review round 1 found no form that ran such a reading).
+# piece-tail gives the piece reading an opener, a closer and a piece of a write word on both sides in every word
+# (`p$(x)s `), so each closer goes over the pieces that stand open (want 2 -- the write is the `pu$( (x) )sh` at the
+# end; v2.78.0 lets it through) (M121).
+# piece-bs is one unbroken run of backslashes behind an opener (`ls $(x) ` + `\`*N + ` z`), then the write on the next line:
+# what a word loses, with nothing between it. The ps1 copy looked for a piece after every backslash and read the rest of
+# the run each time, quadratic in its length (want 2 -- v2.78.0 lets it through) (M121 rework 2).
+# open-bt and open-br are a run of openers that nothing closes (`ls ` + `\``*N and `ls ` + `${`*N), then `git push$^` on the next
+# line, a write only the deletion reading by the PowerShell rule sees (want 2 -- v2.78.0 lets it through): the deletion
+# patterns read on from every opener to the end of the line, quadratic in its length (M121 rework 3). The forms above end
+# in a write an earlier reading finds, or close what they open.
+# quote-run (`ls ` + `'`*N) and curly-run (`ls ` + U+2018*N) end the same way and are one long word of characters that a word
+# loses: mawk ran the prefilter of the deletion reading, and gawk 5.0.0 the scanner's gsub of the curly quotes (since v2.78.0
+# or before), in time quadratic in the line (M121 rework 3).
 # Input JSON is written with printf and an awk BEGIN loop whose units are literals in the program
 # text -- never through `awk -v`, which would undo the JSON escapes (M114 trap).
 
 guard=$1
 [ -n "$guard" ] && [ -f "$guard" ] || { echo "usage: sh measure.sh GUARD [FORMS] [SIZES]" >&2; exit 64; }
-forms=${2:-"push-tail git-run x-lines tag-list subst-tail cont-crlf redir-head quoted-git quote-sep cmt-lines hd-body scan-tail bag-tail bag-four"}
+forms=${2:-"push-tail git-run x-lines tag-list subst-tail cont-crlf redir-head quoted-git quote-sep cmt-lines hd-body scan-tail bag-tail bag-four del-tail del-lines span-tail piece-tail piece-bs open-bt open-br quote-run curly-run"}
 sizes=${3:-"65536 131072 262144 524288 1048576"}
 gsh=${GUARD_LATENCY_SH:-sh}
 
@@ -86,7 +108,7 @@ printf 'impl\n' > "$work/.tide/phase"
 
 for form in $forms; do
     case $form in
-        push-tail|git-run|x-lines|subst-tail|cont-crlf|redir-head|quoted-git|scan-tail|bag-tail) want=2 ;;
+        push-tail|git-run|x-lines|subst-tail|cont-crlf|redir-head|quoted-git|scan-tail|bag-tail|del-tail|del-lines|span-tail|piece-tail|piece-bs|open-bt|open-br|quote-run|curly-run) want=2 ;;
         tag-list|quote-sep|cmt-lines|hd-body|bag-four) want=0 ;;
         *) echo "measure.sh: unknown form '$form'" >&2; exit 64 ;;
     esac
@@ -108,6 +130,15 @@ for form in $forms; do
                 else if (f == "scan-tail") { p = "true "; u = "\\\"a;b\\\" "; ud = 6; s = "; git -C \\\"a b\\\" push" }
                 else if (f == "bag-tail") { p = "git log "; u = "x "; ud = 2; s = "(push)" }
                 else if (f == "bag-four") { p = "git log "; u = "x "; ud = 2; s = "`y` \\\\\\nz" }
+                else if (f == "del-tail") { p = "git log "; u = "$x "; ud = 3; s = "push$x" }
+                else if (f == "del-lines") { p = ""; u = "x $y\\n"; ud = 5; s = "git push$x" }
+                else if (f == "span-tail") { p = "git log "; u = "$x "; ud = 3; s = "pu$( (x) )sh" }
+                else if (f == "piece-tail") { p = "git log "; u = "p$(x)s "; ud = 7; s = "pu$( (x) )sh" }
+                else if (f == "piece-bs") { p = "ls $(x) "; u = "\\\\"; ud = 1; s = " z\\ngit pu$( (x) )sh" }
+                else if (f == "open-bt") { p = "ls "; u = "\\\\`"; ud = 2; s = "\\ngit push$^" }
+                else if (f == "open-br") { p = "ls "; u = "${"; ud = 2; s = "\\ngit push$^" }
+                else if (f == "quote-run") { p = "ls "; u = "\047"; ud = 1; s = "\\ngit push$^" }
+                else if (f == "curly-run") { p = "ls "; u = "\\u2018"; ud = 3; s = "\\ngit push$^" }
                 else { p = "git tag -l "; u = "x "; ud = 2; s = "" }
                 lp = p; gsub(/\\./, "x", lp); lp = length(lp)   # decoded length: each JSON escape is one character
                 ls = s; gsub(/\\./, "x", ls); ls = length(ls)
