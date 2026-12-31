@@ -2120,7 +2120,7 @@ try {
     # Every read of this repo's plans (milestones, epics) goes through `$PLAN_DIR` (holding `milestones/` and `epics/`) -- the rules
     # are the fragment's "harness plan input" clause and the code is tests/lib/plan-input.ps1. With a local setting it is `$ROOT/docs`
     # itself (verdicts byte-identical); with a snapshot it is a temp tree of the tracker's rendered docs merged with the local history.
-    # On a failed fetch it is an empty directory and `X61` goes red (for a partial run without Part X see the fragment's "failure" item). The switch env var names are the VALUES of the first and second
+    # On a failed fetch it is an empty directory and `X61` goes red whatever part was selected (M122). The switch env var names are the VALUES of the first and second
     # tokens of `plan-input-switches:` -- the runner does not spell them. Same as the sh twin.
     . (Join-Path $ROOT 'tests\lib\plan-input.ps1')
     $piSwVals = @(PiPairValues (PiDecl $CONV_TRK 'plan-input-switches:'))
@@ -11500,11 +11500,121 @@ try {
         foreach ($f in $files) { foreach ($ln in [System.IO.File]::ReadAllLines($f, $script:PiUtf8)) { if ([regex]::IsMatch($ln, $PI_DIRECT_RE)) { $n++ } } }
         return $n
     }
-    if (PartOn 'X') {
+    function PiChildRoot([string]$dst) {
+        # -> a minimal copy to run THIS runner as a child (plan docs come from this run's plan input, pointer lines removed). Not the
+        # real tree: after a conversion its local docs carry pointer lines and an empty-list recording would give `pi-pointer`.
+        PiCopyRoot $PLAN_DIR $dst $PI_SNAPWORD
+        foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $ROOT 'docs') -Filter '*.md' -File)) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path (Join-Path $dst 'docs') $f.Name) }
+        Copy-Item -LiteralPath (Join-Path $ROOT 'tests') -Destination (Join-Path $dst 'tests') -Recurse
+        foreach ($k in @('milestones', 'epics')) {
+            foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $dst 'docs') $k) -Filter '*.md' -File)) {
+                $txt = [System.IO.File]::ReadAllText($f.FullName, $script:PiUtf8)
+                $cut = [regex]::Replace($txt, '(?m)^<!-- tracker: #[0-9]+ -->[^\n]*\n', '')
+                if ($cut.Length -ne $txt.Length) { PiWrite $f.FullName $cut }
+            }
+        }
+    }
+    function PiChild([string]$childRoot, [string]$variant, [string]$part) {
+        # -> "exit code|X61 FAIL lines|X61 PASS lines|reason on the run head (- when none)"; the child runs on THIS PowerShell edition
+        if ($piSwVals.Count -lt 2 -or [string]::IsNullOrEmpty($piSwVals[0]) -or [string]::IsNullOrEmpty($piSwVals[1])) { return 'no-switch' }   # no switch declaration: do not launch (X57 names it)
+        $names = @($piSwVals[0], $piSwVals[1]); $vals = @((PiRec $variant), '1'); $old = @()
+        foreach ($n in $names) { $old += ,([Environment]::GetEnvironmentVariable($n)) }
+        try {
+            for ($i = 0; $i -lt 2; $i++) { [Environment]::SetEnvironmentVariable($names[$i], $vals[$i]) }
+            $lines = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $childRoot 'tests/discover/run.ps1') -Part $part 2>&1 | ForEach-Object { [string]$_ })
+            $rc = $LASTEXITCODE
+        } finally { for ($i = 0; $i -lt 2; $i++) { [Environment]::SetEnvironmentVariable($names[$i], $old[$i]) } }
+        $nf = 0; $np = 0; $why = '-'
+        foreach ($ln in $lines) {
+            if ($ln.StartsWith('FAIL  X61:', [System.StringComparison]::Ordinal)) { $nf++ }
+            if ($ln.StartsWith('PASS  X61:', [System.StringComparison]::Ordinal)) { $np++ }
+            $m = [regex]::Match($ln, '^# plan input: .* FAILED \(([^)]*)\)$'); if ($m.Success -and $why -eq '-') { $why = $m.Groups[1].Value }
+        }
+        return ([string]$rc + '|' + $nf + '|' + $np + '|' + $why)
+    }
+    function PiRenderOf([string]$variant) {
+        # -> how many docs of the render over an empty local tree differ from the expectation (`expect/` overlaid with `expect-{variant}/`)
+        $want = Join-Path $sbx 'pi-want'
+        PiCopyRoot '' (Join-Path $sbx 'pi-root-variant') $PI_SNAPWORD
+        if (Test-Path -LiteralPath $want) { Remove-Item -LiteralPath $want -Recurse -Force }
+        foreach ($src in @((Join-Path $PI_FX 'expect'), (Join-Path $PI_FX ('expect-' + $variant)))) {
+            foreach ($k in @('milestones', 'epics')) {
+                $to = Join-Path $want $k; New-Item -ItemType Directory -Force -Path $to | Out-Null
+                foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $src $k) -File -ErrorAction SilentlyContinue)) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $to $f.Name) -Force }
+            }
+        }
+        $r = PiResolve (Join-Path $sbx 'pi-root-variant') (Join-Path $sbx 'pi-variant') (Join-Path $ROOT 'docs') (PiRec $variant) ''
+        if ($r.Err -ne '') { return ('err ' + $r.Err) }
+        return [string](PiTreeDiff $r.Dir $want)
+    }
+    function PiOrphan([string]$kind, [string]$key, [string]$num) {
+        # -> the merge's conclusion on a copy whose only local doc has a key absent from the fetched issues
+        $or = Join-Path $sbx 'pi-root-orphan'
+        PiCopyRoot '' $or $PI_SNAPWORD
+        $f = Join-Path (Join-Path (Join-Path $or 'docs') $kind) ($key + '.md')
+        PiWrite $f ('# ' + $key + ' - orphan' + [char]10 + [char]10 + 'body' + [char]10)
+        if ($num -ne '') { PiPointer $f $num }
+        return (PiTry $or (PiRec ''))
+    }
+    $PI_FORM_HEAD = '**' + (Uni 0xC0AC,0xC774,0xD074,0x0020,0xC774,0xC288,0x0020,0xBCF8,0xBB38,0xC758,0x0020,0xC77D,0xAE30,0x0020,0xAF34) + '**'   # "the read shape of a cycle issue body" -- the paragraph head
+    $PI_FORM_MUST = Uni 0xB294,0x0020,0xC788,0xC5B4,0xC57C,0x0020,0xD558,0xACE0                   # "must be there, and" -- ends the required-section list
+    $PI_FORM_AGAIN = Uni 0xC788,0xC5B4,0xC57C,0x0020,0xD558                       # "must be" -- one more of these in the rest of the paragraph adds a requirement
+    $PI_FORM_REF = Uni 0x2014,0x0020                                         # em dash + blank: right after it the phrase refers back to the list (adds nothing)
+    function PiFormNames([string]$trk) {
+        # -> the section names the read-shape paragraph requires (blank -> `_`, in sentence order, one line); '' when paragraph or phrase is gone
+        # SOME forms of a requirement outside the list add a mark, so they differ from the declaration (no guarantee; the README lists examples of missed forms): `!stray` -- text
+        # outside backticks inside the list; `!more` -- the "must be" phrase again up to the paragraph end (head line .. before a blank line).
+        $s = $null; $rest = ''
+        foreach ($ln in [System.IO.File]::ReadAllLines($trk, $script:PiUtf8)) {
+            if ($null -eq $s) {
+                if (-not $ln.StartsWith($PI_FORM_HEAD, [System.StringComparison]::Ordinal)) { continue }
+                $i = $ln.IndexOf($PI_FORM_MUST, [System.StringComparison]::Ordinal); if ($i -lt 0) { return '' }
+                $s = $ln.Substring(0, $i); $rest = $ln.Substring($i + $PI_FORM_MUST.Length)
+            } elseif ($ln.Length -eq 0) { break } else { $rest += [string][char]10 + $ln }
+        }
+        if ($null -eq $s) { return '' }
+        $o = @(); foreach ($m in [regex]::Matches($s, '`## ([^`]+)`')) { $o += $m.Groups[1].Value.Replace(' ', '_') }
+        if ($o.Count -eq 0) { return '' }
+        $f = $s.IndexOf('`## ', [System.StringComparison]::Ordinal); $pre = $s.Substring(0, $f)
+        $k = $pre.LastIndexOf('. ', [System.StringComparison]::Ordinal); if ($k -ge 0) { $pre = $pre.Substring($k + 2) }
+        $left = [regex]::Replace($pre + $s.Substring($f), '`## [^`]+`', '').Replace((' ' + [char]0x00B7 + ' '), '')
+        if ($left.Length -gt 0) { $o += '!stray' }   # length, not -ne '': pwsh 7 calls a string of ignorable characters equal to ''
+        $at = 0
+        while (($k = $rest.IndexOf($PI_FORM_AGAIN, $at, [System.StringComparison]::Ordinal)) -ge 0) {
+            $d = $PI_FORM_REF.Length
+            if ($k -lt $d -or -not [string]::Equals($rest.Substring($k - $d, $d), $PI_FORM_REF, [System.StringComparison]::Ordinal)) { $o += '!more'; break }
+            $at = $k + $PI_FORM_AGAIN.Length
+        }
+        return ($o -join ' ')
+    }
+    function PiFormSame([string]$trk) {
+        # -> same|differ|none (no name extracted) -- the second token of the declaration has a meaning, so the order is compared too
+        $nm = PiFormNames $trk
+        if ($nm.Length -eq 0) { return 'none' }
+        if ([string]::Equals($nm, (PiDecl $trk 'plan-input-sections:'), [System.StringComparison]::Ordinal)) { return 'same' }
+        return 'differ'
+    }
+    function PiTrkSub([string]$pick, [string]$from, [string]$to) {
+        # -> path of a fragment copy with the first `from` replaced on the first line holding `pick` (an empty file when nothing was replaced)
+        $lines = [System.IO.File]::ReadAllLines($CONV_TRK, $script:PiUtf8); $done = $false
+        for ($i = 0; $i -lt $lines.Count -and -not $done; $i++) {
+            if ($lines[$i].IndexOf($pick, [System.StringComparison]::Ordinal) -lt 0) { continue }
+            $j = $lines[$i].IndexOf($from, [System.StringComparison]::Ordinal)
+            if ($j -ge 0) { $lines[$i] = $lines[$i].Substring(0, $j) + $to + $lines[$i].Substring($j + $from.Length); $done = $true }
+        }
+        $p = Join-Path $sbx 'pi-trk.md'
+        if ($done) { PiWrite $p (($lines -join [string][char]10) + [char]10) } else { PiWrite $p '' }
+        return $p
+    }
     # (X61) the run-head resolution stood -- a failed fetch or an undeclared setting yields a reason and goes red (`$PLAN_DIR` is then empty).
+    # (M122 / rf-160) A run whose resolution did not stand emits this case WHATEVER PART was selected -- a run of parts that do not read the
+    # plan (or stay green on an empty root) must not go green without its input. A partial run whose resolution stood keeps its cases.
+    if ((PartOn 'X') -or $PLAN_ERR -ne '') {
     $piSrcShow = $PLAN_SRC; if ($piSrcShow -eq '') { $piSrcShow = '-' }
     $piGot = $PLAN_ERR; if ($piGot -eq '') { $piGot = 'ok' }
     Chk "X61: main check - the run-head plan input stood (source line: $piSrcShow)" $piGot 'ok'
+    }
+    if (PartOn 'X') {
     # (X62) render of the static recording -- `base/` taken over an empty local tree equals `expect/`; the source line is the declared recorded name.
     PiCopyRoot '' (Join-Path $sbx 'pi-root-render') $PI_SNAPWORD
     $piR = PiResolve (Join-Path $sbx 'pi-root-render') (Join-Path $sbx 'pi-render') (Join-Path $ROOT 'docs') (PiRec '') ''
@@ -11535,6 +11645,34 @@ try {
     PiWrite $piExtra (('ls "${0}"/docs/{1}/M1.md' -f '$ROOT', 'milestones') + [char]10)
     Chk "X71: main check - 0 lines outside the plan input lib read the real tree's plan path directly" ([string](PiDirect '')) '0'
     Chk "X72: control - a copy with one direct-read line added raises X71 by one" ([string]((PiDirect $piExtra) - (PiDirect ''))) '1'
+    # (X73, X74 / M122 / rf-160) run THIS runner as a child -- a run of one part that does not read the plan (Q) is red on a broken input and
+    # green on a sound one. Calling the condition alone would stay green if the run flow stopped passing through it. Q is cycle-state-free and cheapest.
+    $piCh = Join-Path $sbx 'pi-child'
+    PiChildRoot $piCh
+    Chk "X73: main check - a child run of a part that does not read the plan is red through X61 on a broken input (exit code, FAIL, PASS, reason)" (PiChild $piCh 'bad-rc' 'Q') '1|1|0|pi-fetch'
+    Chk "X74: control - the same child run on the empty-list recording (sound input) is green and does not emit X61" (PiChild $piCh 'empty' 'Q') '0|0|0|-'
+    # (X75, X76 / M122 / rf-161) the two branches of the epic render -- one recording takes one branch.
+    Chk "X75: branch - a cycle linked only by a body checklist reference enters the epic block (differing docs)" (PiRenderOf 'checklist') '0'
+    Chk "X76: branch - an epic without a block gets a new one at the end of its body (differing docs)" (PiRenderOf 'no-block') '0'
+    # (X77-X79 / M122 / rf-161) a pointer line to a number absent from the fetched issues -- no rendered doc has that key, so it is not the X68 branch.
+    Chk "X77: fault - a milestone doc's pointer line to a number absent from the fetched issues gives pi-pointer" (PiOrphan 'milestones' 'M9' '99') 'pi-pointer'
+    Chk "X78: fault - an epic doc's pointer line to a number absent from the fetched issues gives pi-pointer" (PiOrphan 'epics' 'E9' '99') 'pi-pointer'
+    Chk "X79: control - without pointer lines the merge of the same two docs stands" ((PiOrphan 'milestones' 'M9' '') + '|' + (PiOrphan 'epics' 'E9' '')) 'ok|ok'
+    # (X80-X87 / M122 / rf-162) the required-section declaration equals the read-shape sentence. The control copies are built from extracted values.
+    $piLast = @((PiFormNames $CONV_TRK).Split([char]32))[-1].Replace('_', ' ')
+    $piTok = @(PiTokens (PiDecl $CONV_TRK 'plan-input-sections:')); $piT1 = ''; $piT2 = ''; if ($piTok.Count -ge 2) { $piT1 = $piTok[0]; $piT2 = $piTok[1] }
+    $piDot = ' ' + [char]0x00B7 + ' '
+    Chk "X80: main check - the plan-input-sections declaration equals the required sections of the read-shape sentence, order included" (PiFormSame $CONV_TRK) 'same'
+    Chk "X81: control - a fragment copy dropping one required section from the sentence differs" (PiFormSame (PiTrkSub $PI_FORM_HEAD ($piDot + '`## ' + $piLast + '`' + $PI_FORM_MUST) $PI_FORM_MUST)) 'differ'
+    Chk "X82: control - a fragment copy adding one required section to the sentence differs" (PiFormSame (PiTrkSub $PI_FORM_HEAD $PI_FORM_MUST ($piDot + '`## zz`' + $PI_FORM_MUST))) 'differ'
+    Chk "X83: control - a fragment copy swapping the first two tokens of the declaration differs" (PiFormSame (PiTrkSub '`plan-input-sections:`' ($piT1 + ' ' + $piT2) ($piT2 + ' ' + $piT1))) 'differ'
+    Chk "X84: control - a fragment copy with the paragraph head changed yields no name (an empty extraction is not read as same)" (PiFormSame (PiTrkSub $PI_FORM_HEAD $PI_FORM_HEAD '**zz**')) 'none'
+    $piAdd = '`## zz`' + (Uni 0xB3C4,0x0020) + $PI_FORM_AGAIN + (Uni 0xBA70)   # "`## zz` must be there too, and"
+    Chk "X85: control - a fragment copy adding a requirement after the phrase on the same line differs" (PiFormSame (PiTrkSub $PI_FORM_HEAD $PI_FORM_MUST ($PI_FORM_MUST + ', ' + $piAdd))) 'differ'
+    Chk "X86: control - a fragment copy adding a requirement on the next line of the paragraph differs" (PiFormSame (PiTrkSub $PI_FORM_HEAD $PI_FORM_MUST ($PI_FORM_MUST + ',' + [char]10 + $piAdd))) 'differ'
+    Chk "X87: control - a fragment copy adding a name without backticks inside the list differs" (PiFormSame (PiTrkSub $PI_FORM_HEAD ($piDot + '`## ' + $piLast + '`' + $PI_FORM_MUST) ($piDot + 'zz' + $piDot + '`## ' + $piLast + '`' + $PI_FORM_MUST))) 'differ'
+    # (X88 / M122 rework 1) the closed form of X75 -- a cycle linked only by a checked line (`- [x]`).
+    Chk "X88: branch - a cycle linked only by a checked checklist reference enters the epic block (differing docs)" (PiRenderOf 'checklist-closed') '0'
     }
 
     # --- DECLARATION VERDICT REGISTRY CASE ROWS (M86) -- the definitions live in the shared-helper block at the top -------------
