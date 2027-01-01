@@ -1453,7 +1453,7 @@ CONV_TRK="$ROOT/docs/conventions-tracker.md"   # (M97) 규약 **조각** - 트�
 # --- 계획 입력 루트 (M116) ------------------------------------------------
 # 이 저장소의 계획(마일스톤 · 에픽)을 읽는 자리는 모두 `PLAN_DIR`(그 아래 `milestones/` · `epics/`)을 거친다 — 규칙은 조각의
 # "하니스 계획 입력" 절이고 코드는 `tests/lib/plan-input.sh`다. 연결 설정이 로컬이면 `$ROOT/docs` 그대로라 판정이 바이트 단위로 같고,
-# 스냅숏이면 트래커에서 받아 렌더한 문서를 로컬 이력과 합친 임시 트리다. 받지 못하면 빈 디렉터리이고 `X61`이 붉다(Part X를 뺀 부분 실행의 경계는 조각의 「실패」 항목).
+# 스냅숏이면 트래커에서 받아 렌더한 문서를 로컬 이력과 합친 임시 트리다. 받지 못하면 빈 디렉터리이고, 어떤 파트를 골랐든 `X61`이 붉다(M122).
 # 스위치(녹화 · 강제)의 환경 변수 이름은 `plan-input-switches:`의 첫째 · 둘째 토큰 값이다 — 이름을 러너에 적지 않는다.
 . "$ROOT/tests/lib/plan-input.sh"
 PI_SW=$(pi_decl "$CONV_TRK" 'plan-input-switches:')
@@ -9038,9 +9038,77 @@ pi_direct() { # [더할 파일] → 러너 · lib 소스(계획 입력 lib 한 �
         [ -f "$_pdf" ] && LC_ALL=C grep -E -- "$PI_DIRECT_RE" "$_pdf"
     done | grep -c .
 }
-if part_on X; then
+pi_child_root() { # <사본 루트> → 이 러너를 자식으로 돌릴 최소 사본(계획 문서는 이 실행의 계획 입력에서 옮기고 짝 줄을 뗀다)
+    # 실제 트리에서 바로 돌리지 않는 까닭: 변환 뒤의 로컬 문서는 짝 줄을 달아, 빈 목록 녹화에서 `pi-pointer`로 붉는다.
+    pi_copy_root "$PLAN_DIR" "$1" "$PI_SNAPWORD"
+    cp "$ROOT"/docs/*.md "$1/docs/"
+    cp -R "$ROOT/tests" "$1/"
+    LC_ALL=C grep -l '^<!-- tracker: #[0-9][0-9]* -->' "$1"/docs/milestones/*.md "$1"/docs/epics/*.md 2>/dev/null | while IFS= read -r _pcf; do
+        LC_ALL=C sed '/^<!-- tracker: #[0-9][0-9]* -->/d' "$_pcf" > "$_pcf.tmp" && mv "$_pcf.tmp" "$_pcf"
+    done
+}
+pi_child() { # <사본 루트> <녹화 갈래> <파트> → 「종료 코드|X61의 FAIL 줄 수|X61의 PASS 줄 수|실행 머리의 사유(없으면 -)」
+    if [ -z "$PI_ENV1" ] || [ -z "$PI_ENV2" ]; then printf 'no-switch'; return 0; fi   # 스위치 선언이 없으면 띄우지 않는다(이름을 대는 것은 X57이다)
+    env "$PI_ENV1=$(pi_rec "$2")" "$PI_ENV2=1" sh "$1/tests/discover/run.sh" "$3" > "$SBX/pi-child.txt" 2>&1
+    _pcr=$?
+    _pcw=$(LC_ALL=C sed -n 's/^# plan input: .* FAILED (\([^)]*\))$/\1/p' "$SBX/pi-child.txt" | head -1)
+    printf '%s|%s|%s|%s' "$_pcr" "$(LC_ALL=C grep -c '^FAIL  X61:' "$SBX/pi-child.txt")" "$(LC_ALL=C grep -c '^PASS  X61:' "$SBX/pi-child.txt")" "${_pcw:--}"
+}
+pi_render_of() { # <녹화 갈래> → 빈 로컬 트리 위의 렌더가 기대(`expect/` 위에 `expect-{갈래}/`를 덮은 것)와 다른 문서 수(실패면 사유)
+    rm -rf "$SBX/pi-want"; mkdir -p "$SBX/pi-want"
+    cp -R "$PI_FX/expect/." "$SBX/pi-want/"; cp -R "$PI_FX/expect-$1/." "$SBX/pi-want/"
+    pi_copy_root '' "$SBX/pi-root-variant" "$PI_SNAPWORD"
+    pi_resolve "$SBX/pi-root-variant" "$SBX/pi-variant" "$ROOT/docs" "$(pi_rec "$1")" ''
+    [ -z "$PI_ERR" ] || { printf 'err %s' "$PI_ERR"; return 0; }
+    pi_tree_diff "$PI_DIR" "$SBX/pi-want"
+}
+pi_orphan() { # <milestones|epics> <키> <짝 번호 또는 빈 값> → 받은 이슈에 없는 키의 로컬 문서 하나만 둔 사본에서 합치기의 결론
+    pi_copy_root '' "$SBX/pi-root-orphan" "$PI_SNAPWORD"
+    _pof="$SBX/pi-root-orphan/docs/$1/$2.md"
+    printf '# %s - orphan\n\nbody\n' "$2" > "$_pof"
+    [ -n "$3" ] && pi_pointer "$_pof" "$3"
+    pi_try "$SBX/pi-root-orphan" "$(pi_rec)"
+}
+PI_FORM_HEAD='**사이클 이슈 본문의 읽기 꼴**'
+PI_FORM_MUST='는 있어야 하고'
+PI_FORM_AGAIN='있어야 하'
+PI_FORM_REF='— '   # 이 글자 바로 뒤의 「있어야 하」는 위 나열을 되짚는 말이다(더하는 필수가 아니다)
+pi_form_names() { # <조각> → 읽기 꼴 문단이 필수로 든 구획 이름(공백은 `_` · 문장의 차례 · 한 줄). 문단이나 문구가 없으면 빈 출력
+    # 나열 밖의 필수는 일부 꼴만 표지를 붙여 선언과 다르게 한다(보장하지 않는다 — 놓치는 꼴의 예는 README의 「계획 입력이 묻지 않는 것」): `!stray` — 나열에 백틱 밖의 말이 섞였다 ·
+    # `!more` — 문구 뒤(문단 끝까지)에 「있어야 하」가 또 나온다. 문단은 머리 줄부터 빈 줄 앞까지다.
+    LC_ALL=C awk -v h="$PI_FORM_HEAD" -v m="$PI_FORM_MUST" -v g="$PI_FORM_AGAIN" -v d="$PI_FORM_REF" '
+        { sub(/\r$/, "") }
+        !p && index($0, h) == 1 { p = 1; i = index($0, m); if (i == 0) exit; s = substr($0, 1, i - 1); rest = substr($0, i + length(m)); next }
+        p && $0 == "" { exit }
+        p { rest = rest "\n" $0 }
+        END {
+            if (s == "") exit
+            o = ""; r = s
+            if (match(r, /`## /)) { pre = substr(r, 1, RSTART - 1); r = substr(r, RSTART); while ((k = index(pre, ". ")) > 0) pre = substr(pre, k + 2); r = pre r }
+            while (match(s, /`## [^`]+`/)) { t = substr(s, RSTART + 4, RLENGTH - 5); gsub(/ /, "_", t); o = o (o == "" ? "" : " ") t; s = substr(s, RSTART + RLENGTH) }
+            if (o == "") exit
+            gsub(/`## [^`]+`/, "", r); gsub(/ · /, "", r); if (r != "") o = o " !stray"
+            while ((k = index(rest, g)) > 0) { if (k <= length(d) || substr(rest, k - length(d), length(d)) != d) { o = o " !more"; break } rest = substr(rest, k + length(g)) }
+            print o }' "$1"
+}
+pi_form_same() { # <조각> → same|differ|none(문장에서 뽑은 이름이 없다) — 선언의 둘째 토큰에 뜻이 있어 차례까지 견준다
+    _pfn=$(pi_form_names "$1")
+    [ -n "$_pfn" ] || { echo none; return 0; }
+    [ "$_pfn" = "$(pi_decl "$1" 'plan-input-sections:')" ] && echo same || echo differ
+}
+pi_trk_sub() { # <줄을 고르는 글자> <옛 글자> <새 글자> → 그 글자를 든 첫 줄에서 옛 글자의 첫 자리를 바꾼 조각 사본의 경로(바꾸지 못하면 빈 파일)
+    LC_ALL=C awk -v w="$1" -v a="$2" -v b="$3" '
+        !d && index($0, w) > 0 { i = index($0, a); if (i > 0) { $0 = substr($0, 1, i - 1) b substr($0, i + length(a)); d = 1 } }
+        { L[NR] = $0 } END { if (d) for (i = 1; i <= NR; i++) print L[i] }' "$CONV_TRK" > "$SBX/pi-trk.md"
+    printf '%s' "$SBX/pi-trk.md"
+}
 # (X61) 실행 머리의 해석이 섰다 — 받지 못했거나 설정이 선언 밖이면 사유가 나오고 붉다(그때 `PLAN_DIR`은 빈 디렉터리다).
+# (M122 · rf-160) 해석이 서지 않은 실행은 **어떤 파트를 골라도** 이 케이스를 낸다 — 계획을 읽지 않거나 빈 루트에서도 초록인 파트만
+# 고른 실행이 입력을 잃은 채 초록이 되지 않게. 해석이 선 부분 실행의 케이스는 그대로다.
+if part_on X || [ -n "$PLAN_ERR" ]; then
 chk "X61: 본 검사 - 실행 머리의 계획 입력이 섰다(원천 줄: ${PLAN_SRC:--})" "${PLAN_ERR:-ok}" "ok"
+fi
+if part_on X; then
 # (X62) 정적 녹화의 렌더 — 빈 로컬 트리 위에 `base/`를 받은 결과가 `expect/`와 같고, 원천 줄은 녹화의 선언 이름이다.
 pi_copy_root '' "$SBX/pi-root-render" "$PI_SNAPWORD"
 pi_resolve "$SBX/pi-root-render" "$SBX/pi-render" "$ROOT/docs" "$(pi_rec)" ''
@@ -9065,6 +9133,31 @@ chk "X70: 교란 - 연결 설정 첫 낱말이 선언 밖이면 pi-setting" "$(p
 printf 'ls "$%s"/docs/%s/M1.md\n' ROOT milestones > "$SBX/pi-direct-extra.sh"
 chk "X71: 본 검사 - 계획 입력 lib 밖에서 실제 트리의 계획 경로를 직접 읽는 줄 0개" "$(pi_direct)" "0"
 chk "X72: 통제 - 직접 읽는 줄 하나를 더한 사본에서 X71이 하나 는다" "$(( $(pi_direct "$SBX/pi-direct-extra.sh") - $(pi_direct) ))" "1"
+# (X73 · X74 · M122 · rf-160) 이 러너를 자식으로 돌린다 — 계획을 읽지 않는 파트(Q) 하나만 고른 실행이 깨진 입력에서 붉고 성한 입력에서 초록이다.
+# 판정 식만 떼어 부르면 실행 흐름이 그 식을 지나지 않게 돼도 초록이라 실행 전체를 묻는다. Q는 사이클 상태에 기대지 않고 가장 싸다.
+pi_child_root "$SBX/pi-child"
+chk "X73: 본 검사 - 계획을 읽지 않는 파트만 고른 자식 실행이 깨진 입력에서 X61로 붉다(종료 코드 · FAIL · PASS · 사유)" "$(pi_child "$SBX/pi-child" bad-rc Q)" "1|1|0|pi-fetch"
+chk "X74: 통제 - 같은 자식 실행이 빈 목록 녹화(성한 입력)에서 초록이고 X61을 내지 않는다" "$(pi_child "$SBX/pi-child" empty Q)" "0|0|0|-"
+# (X75 · X76 · M122 · rf-161) 에픽 렌더의 두 갈래 — 녹화 하나가 갈래 하나만 탄다.
+chk "X75: 본 갈래 - 본문 체크리스트 참조로만 잇는 사이클이 에픽 블록에 든다(다른 문서 수)" "$(pi_render_of checklist)" "0"
+chk "X76: 본 갈래 - 블록이 없는 에픽의 본문 끝에 블록이 새로 선다(다른 문서 수)" "$(pi_render_of no-block)" "0"
+# (X77~X79 · M122 · rf-161) 받은 이슈에 없는 번호를 가리키는 짝 줄 — 그 키의 렌더 문서가 없어 X68(번호 다름)과 다른 갈래다.
+chk "X77: 교란 - 마일스톤 문서의 짝 줄이 받은 이슈에 없는 번호를 가리키면 pi-pointer" "$(pi_orphan milestones M9 99)" "pi-pointer"
+chk "X78: 교란 - 에픽 문서의 짝 줄이 받은 이슈에 없는 번호를 가리키면 pi-pointer" "$(pi_orphan epics E9 99)" "pi-pointer"
+chk "X79: 통제 - 같은 두 문서에 짝 줄이 없으면 합치기가 선다" "$(pi_orphan milestones M9 '')|$(pi_orphan epics E9 '')" "ok|ok"
+# (X80~X87 · M122 · rf-162) 필수 구획 선언이 읽기 꼴 문장과 같다. 통제의 조각 사본은 이름을 적지 않고 뽑은 값에서 만든다.
+_pfa=$(pi_form_names "$CONV_TRK"); _pfl=$(printf '%s' "${_pfa##* }" | LC_ALL=C tr '_' ' ')
+_pfd=$(pi_decl "$CONV_TRK" 'plan-input-sections:'); _pf1=${_pfd%% *}; _pfr=${_pfd#* }; _pf2=${_pfr%% *}
+chk "X80: 본 검사 - plan-input-sections 선언이 읽기 꼴 문장의 필수 구획과 차례까지 같다" "$(pi_form_same "$CONV_TRK")" "same"
+chk "X81: 통제 - 문장에서 필수 구획 하나를 지운 조각 사본에서 다르다" "$(pi_form_same "$(pi_trk_sub "$PI_FORM_HEAD" " · \`## $_pfl\`$PI_FORM_MUST" "$PI_FORM_MUST")")" "differ"
+chk "X82: 통제 - 문장에 필수 구획 하나를 더한 조각 사본에서 다르다" "$(pi_form_same "$(pi_trk_sub "$PI_FORM_HEAD" "$PI_FORM_MUST" " · \`## zz\`$PI_FORM_MUST")")" "differ"
+chk "X83: 통제 - 선언의 첫 두 토큰을 맞바꾼 조각 사본에서 다르다" "$(pi_form_same "$(pi_trk_sub '`plan-input-sections:`' "$_pf1 $_pf2" "$_pf2 $_pf1")")" "differ"
+chk "X84: 통제 - 문단의 머리를 바꾼 조각 사본에서 뽑은 이름이 없다(빈 추출이 같음으로 읽히지 않는다)" "$(pi_form_same "$(pi_trk_sub "$PI_FORM_HEAD" "$PI_FORM_HEAD" '**zz**')")" "none"
+chk "X85: 통제 - 문구 뒤 같은 줄에 필수를 더한 조각 사본에서 다르다" "$(pi_form_same "$(pi_trk_sub "$PI_FORM_HEAD" "$PI_FORM_MUST" "$PI_FORM_MUST, \`## zz\`도 있어야 하며")")" "differ"
+chk "X86: 통제 - 문단의 다음 줄에 필수를 더한 조각 사본에서 다르다" "$(pi_form_same "$(pi_trk_sub "$PI_FORM_HEAD" "$PI_FORM_MUST" "$PI_FORM_MUST,\n\`## zz\`도 있어야 하며")")" "differ"
+chk "X87: 통제 - 나열 가운데에 백틱 없는 이름을 더한 조각 사본에서 다르다" "$(pi_form_same "$(pi_trk_sub "$PI_FORM_HEAD" " · \`## $_pfl\`$PI_FORM_MUST" " · zz · \`## $_pfl\`$PI_FORM_MUST")")" "differ"
+# (X88 · M122 재작업 1) X75의 닫힌 꼴 — 체크된 줄(`- [x]`)로만 잇는 사이클.
+chk "X88: 본 갈래 - 체크된 체크리스트 참조로만 잇는 사이클이 에픽 블록에 든다(다른 문서 수)" "$(pi_render_of checklist-closed)" "0"
 fi
 
 # --- 선언 판정 등록표의 케이스 행 (M86) — 정의는 맨 위 공용 헬퍼 구획에 있다 ----------------
